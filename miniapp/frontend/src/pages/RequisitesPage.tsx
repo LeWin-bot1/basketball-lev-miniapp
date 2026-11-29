@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { KeyRound, Check, Trash2 } from 'lucide-react';
 import { api } from '../api/client';
 import type { Requisites, RequisiteMethod, RequisitePurpose } from '../types/app';
@@ -7,41 +6,31 @@ import { useLoad } from '../hooks/useLoad';
 import { Chip, ErrorBox, Loader, PageTitle, haptic } from '../components/ui';
 
 const mockReq: Requisites = {
-  deposit: { ton: null, trc20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', cryptobot: null },
-  withdraw: { ton: null, trc20: null, cryptobot: 'tg_id 1350766902 (@Nikita_Kovalevsk)' },
+  deposit: {},
+  withdraw: { ton: null, cryptobot: 'tg_id 1350766902 (@Nikita_Kovalevsk)' },
 };
 
-const TRC20 = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
 const TON = /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$|^-?\d+:[0-9a-fA-F]{64}$/;
 
-const META: Record<RequisiteMethod, { icon: string; title: string; placeholder: string; hint: string }> = {
+const META: Record<'ton' | 'cryptobot', { icon: string; title: string; placeholder: string; hint: string }> = {
   ton: {
     icon: '💎',
-    title: 'TON-кошелёк',
+    title: 'TON (GRAM) · свой кошелёк',
     placeholder: 'UQ… или EQ…',
     hint: 'Tonkeeper, Telegram Wallet и др. Адрес начинается с UQ или EQ, 48 символов.',
-  },
-  trc20: {
-    icon: '💵',
-    title: 'USDT · TRC20 (Tron)',
-    placeholder: 'T…',
-    hint: 'Кошелёк или биржа в сети Tron. Адрес начинается с T, 34 символа.',
   },
   cryptobot: {
     icon: '🤖',
     title: 'Аккаунт @CryptoBot',
     placeholder: '',
-    hint: 'Выплата приходит прямо на твой Telegram, без адреса и комиссии сети.',
+    hint: 'TON (GRAM) приходит прямо на твой Telegram, без адреса и комиссии сети.',
   },
 };
 
-const ORDER: Record<RequisitePurpose, RequisiteMethod[]> = {
-  withdraw: ['ton', 'trc20', 'cryptobot'],
-  deposit: ['ton', 'trc20', 'cryptobot'],
-};
+const ORDER: ('ton' | 'cryptobot')[] = ['ton', 'cryptobot'];
 
-function isValid(method: RequisiteMethod, v: string) {
-  return method === 'trc20' ? TRC20.test(v) : TON.test(v);
+function isValid(_method: RequisiteMethod, v: string) {
+  return TON.test(v);
 }
 
 function AddressCard({
@@ -51,7 +40,7 @@ function AddressCard({
   onSaved,
 }: {
   purpose: RequisitePurpose;
-  method: 'ton' | 'trc20';
+  method: 'ton';
   saved: string | null;
   onSaved: (r: Requisites) => void;
 }) {
@@ -191,8 +180,8 @@ function CryptoBotCard({ purpose, saved, onSaved }: { purpose: RequisitePurpose;
 }
 
 export default function RequisitesPage() {
-  const [params, setParams] = useSearchParams();
-  const tab: RequisitePurpose = params.get('tab') === 'deposit' ? 'deposit' : 'withdraw';
+  // пополнение — только звёздами, поэтому реквизиты нужны лишь для вывода
+  const tab: RequisitePurpose = 'withdraw';
   const { data, error, loading, reload } = useLoad(api.requisites, mockReq);
   const [req, setReq] = useState<Requisites | null>(null);
 
@@ -203,41 +192,21 @@ export default function RequisitesPage() {
   if (loading) return <Loader />;
   if (error || !req) return <div className="p-4"><ErrorBox message={error || ''} onRetry={reload} /></div>;
 
-  const setTab = (t: RequisitePurpose) => {
-    haptic();
-    setParams({ tab: t }, { replace: true });
-  };
 
   return (
     <div className="page-transition p-4">
       <PageTitle icon={<KeyRound size={22} />} title="Реквизиты" />
 
-      <div className="mb-3 flex rounded-xl border border-white/[0.06] bg-ink-900 p-1">
-        {(['withdraw', 'deposit'] as RequisitePurpose[]).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`flex-1 rounded-lg py-2 text-sm font-semibold transition ${
-              tab === t ? 'bg-gold-500/15 text-gold-300' : 'text-ink-400'
-            }`}
-          >
-            {t === 'withdraw' ? 'Для вывода' : 'Для пополнения'}
-          </button>
-        ))}
-      </div>
-
       <p className="mb-4 px-1 text-xs leading-relaxed text-ink-400">
-        {tab === 'withdraw'
-          ? 'Куда отправлять выигрыш. При выводе в боте ты выбираешь способ — бот сразу возьмёт адрес отсюда.'
-          : 'Кошельки, с которых ты пополняешь Lev. По ним мы видим, что перевод пришёл именно от тебя.'}
+        Куда отправлять выигрыш в TON (GRAM). При выводе бот сразу возьмёт адрес отсюда. Пополнение — только звёздами, кошельки для него не нужны.
       </p>
 
       <div className="space-y-3">
-        {ORDER[tab].map((m) =>
+        {ORDER.map((m) =>
           m === 'cryptobot' ? (
-            <CryptoBotCard key={`${tab}-${m}`} purpose={tab} saved={req[tab].cryptobot} onSaved={setReq} />
+            <CryptoBotCard key={`${tab}-${m}`} purpose={tab} saved={req[tab].cryptobot ?? null} onSaved={setReq} />
           ) : (
-            <AddressCard key={`${tab}-${m}`} purpose={tab} method={m} saved={req[tab][m]} onSaved={setReq} />
+            <AddressCard key={`${tab}-${m}`} purpose={tab} method={m} saved={req[tab][m] ?? null} onSaved={setReq} />
           )
         )}
       </div>

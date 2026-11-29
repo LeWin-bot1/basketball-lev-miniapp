@@ -296,11 +296,7 @@ async def put_requisites_api(
     else:
         value = str(raw or "").strip() or None
         if value and not valid_wallet(method, value):
-            msg = (
-                "Адрес USDT TRC20 должен начинаться с T и состоять из 34 символов"
-                if method == "trc20"
-                else "Адрес TON должен начинаться с UQ или EQ и состоять из 48 символов"
-            )
+            msg = "Адрес TON должен начинаться с UQ или EQ и состоять из 48 символов"
             raise HTTPException(status_code=400, detail=msg)
     save_wallet(uid, purpose, method, value)
     return get_all_wallets(uid)
@@ -325,11 +321,16 @@ async def crypto_config(user: TelegramInitData = Depends(get_current_user)):
     uid = p["user_id"]
     return {
         "enabled": bool(b.CRYPTO_PAY_TOKEN),
+        "deposit_enabled": bool(getattr(b, "CRYPTO_DEPOSITS_ENABLED", False)),
         "network": b.CRYPTO_PAY_NETWORK,
         "balance": b.get_lev(uid),
-        "rates": {"USDT": b.get_rate("usdt"), "TON": b.get_rate("ton")},          # покупка: 1 ед. → N Lev
-        "rates_out": {"USDT": b.get_rate("usdt_out"), "TON": b.get_rate("ton_out")},  # вывод: N Lev → 1 ед.
-        "stars": {"in": b.get_rate("star"), "out": b.get_rate("star_out")},
+        "rates": {},                                   # пополнение криптой выключено
+        "rates_out": {"TON": b.get_rate("ton_out")},   # вывод: N Lev → 1 TON (GRAM)
+        "stars": {
+            "in": b.get_rate("star"), "out": b.get_rate("star_out"),
+            "presets": b.STAR_TOPUP_OPTIONS, "max": b.STARS_DEPOSIT_MAX,
+            "out_min": b.STARS_WITHDRAW_FRAGMENT_MIN,
+        },
         "deposit": {
             "assets": ["USDT", "TON"],
             "presets": b.CRYPTO_TOPUP_OPTIONS,
@@ -362,6 +363,23 @@ async def crypto_deposit(body: dict = Body(...), user: TelegramInitData = Depend
         raise HTTPException(status_code=502, detail="CryptoBot не ответил, попробуйте ещё раз") from exc
 
 
+@app.post("/api/stars/invoice")
+async def stars_invoice(body: dict = Body(...), user: TelegramInitData = Depends(get_current_user)):
+    """Ссылка на оплату звёздами для WebApp.openInvoice: {"stars": 100}."""
+    b = _bot()
+    p = _player_or_create(user)
+    try:
+        stars = int(body.get("stars"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Введите количество звёзд числом")
+    try:
+        return await b.create_stars_invoice_link(p["user_id"], stars)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Не удалось создать счёт, попробуйте ещё раз") from exc
+
+
 @app.get("/api/crypto/deposit/{invoice_id}")
 async def crypto_deposit_status(invoice_id: int, user: TelegramInitData = Depends(get_current_user)):
     """Статус счёта: active (ждём оплату) / paid (Lev зачислены) / expired."""
@@ -376,8 +394,8 @@ async def crypto_deposit_status(invoice_id: int, user: TelegramInitData = Depend
 @app.post("/api/crypto/withdraw")
 async def crypto_withdraw(body: dict = Body(...), user: TelegramInitData = Depends(get_current_user)):
     """
-    Заявка на вывод: {"method": "cryptobot"|"trc20"|"ton", "asset": "USDT"|"TON" (для cryptobot),
-    "lev": 500, "address": "..." (для trc20/ton; если пусто — сохранённый)}.
+    Заявка на вывод в TON (GRAM): {"method": "cryptobot"|"ton", "lev": 500,
+    "address": "..." (для ton; если пусто — сохранённый)}.
     """
     b = _bot()
     p = _player_or_create(user)

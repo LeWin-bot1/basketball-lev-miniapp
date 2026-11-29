@@ -1,10 +1,11 @@
 // Типы новых экранов Mini App (/api/me, /api/wallet, /api/profile/:id)
 import type { MatchResult } from './index';
 
-/** Реквизиты игрока: для пополнения (с каких кошельков платит) и для вывода. */
+/** Реквизиты игрока для вывода (пополнение — только звёздами, кошельки не нужны). */
+export interface WalletSet { ton?: string | null; trc20?: string | null; cryptobot?: string | null }
 export interface Requisites {
-  deposit: { ton: string | null; trc20: string | null; cryptobot: string | null };
-  withdraw: { ton: string | null; trc20: string | null; cryptobot: string | null };
+  deposit: WalletSet;
+  withdraw: WalletSet;
 }
 
 export type RequisitePurpose = 'deposit' | 'withdraw';
@@ -86,24 +87,25 @@ export type CryptoAsset = 'USDT' | 'TON';
 export type WithdrawMethod = 'cryptobot' | 'trc20' | 'ton';
 
 export interface CryptoConfig {
-  enabled: boolean;
+  enabled: boolean;                               // настроен ли CryptoBot (для вывода в TON)
+  deposit_enabled?: boolean;                      // пополнение криптой (выключено правилами Telegram)
   network: string;
   balance: number;
-  rates: Record<CryptoAsset, number>;      // покупка: 1 монета → N Lev
-  rates_out?: Record<CryptoAsset, number>; // вывод: N Lev → 1 монета
-  stars?: { in: number; out: number };
-  deposit: {
-    assets: CryptoAsset[];
-    presets: Record<CryptoAsset, string[]>;
-    min: Record<CryptoAsset, number>;
-    max: number;
-  };
+  rates: Partial<Record<CryptoAsset, number>>;      // покупка криптой: 1 монета → N Lev
+  rates_out?: Partial<Record<CryptoAsset, number>>; // вывод: N Lev → 1 монета
+  stars?: { in: number; out: number; presets?: number[]; max?: number; out_min?: number };
   withdraw: {
     min_lev: number;
     fee_pct: number;
-    decimals: Record<CryptoAsset, number>;
-    saved: { ton: string | null; trc20: string | null; cryptobot: string | null };
+    decimals: Partial<Record<CryptoAsset, number>>;
+    saved: WalletSet;
   };
+}
+
+export interface StarsInvoice {
+  url: string;
+  stars: number;
+  lev: number;
 }
 
 export interface CryptoInvoice {

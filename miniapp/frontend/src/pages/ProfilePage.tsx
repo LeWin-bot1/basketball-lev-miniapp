@@ -18,8 +18,8 @@ const mockMe: Me = {
   },
   tournament: { rank: 4, wins: 15, losses: 9, points: 45, total: 87 },
   requisites: {
-    deposit: { ton: null, trc20: null, cryptobot: null },
-    withdraw: { ton: null, trc20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', cryptobot: 'tg_id 1350766902 (@Nikita_Kovalevsk)' },
+    deposit: {},
+    withdraw: { ton: null, cryptobot: 'tg_id 1350766902 (@Nikita_Kovalevsk)' },
   },
   recent_matches: [
     { match_id: '1', opponent_name: 'Alex', opponent_id: 2, player_score: 3, opponent_score: 2, result: 'win', delta_lev: 50, played_at: Date.now() / 1000 - 3600 },
@@ -168,9 +168,8 @@ export default function ProfilePage() {
         <div className="card divide-y divide-white/[0.05]">
           {(
             [
-              ['ton', '💎', 'TON'],
-              ['trc20', '💵', 'USDT TRC20'],
-              ['cryptobot', '🤖', 'CryptoBot'],
+              ['ton', '💎', 'TON (GRAM)'],
+              ['cryptobot', '🤖', 'CryptoBot · TON'],
             ] as const
           ).map(([key, icon, name]) => {
             const v = me.requisites.withdraw[key];

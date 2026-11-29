@@ -673,7 +673,9 @@ def get_saved_requisites(user_id: int) -> Optional[str]:
 # -------------------- Реквизиты (общие с ботом: таблица player_wallets) --------------------
 import re as _re
 
-WALLET_METHODS = {"deposit": ("ton", "trc20", "cryptobot"), "withdraw": ("ton", "trc20", "cryptobot")}
+# Пополнение — только звёздами, поэтому кошельков для пополнения нет.
+# Крипта в ботах — только сеть TON (GRAM): TRC20 больше не принимаем.
+WALLET_METHODS = {"deposit": (), "withdraw": ("ton", "cryptobot")}
 _PREFIX = {"ton": "TON", "trc20": "USDT-TRC20", "cryptobot": "CRYPTOBOT"}
 _TRC20 = _re.compile(r"^T[1-9A-HJ-NP-Za-km-z]{33}$")
 _TON_FRIENDLY = _re.compile(r"^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$")
@@ -742,7 +744,7 @@ def save_wallet(user_id: int, purpose: str, method: str, value: Optional[str]) -
                 (user_id,),
             ).fetchall()
         }
-        primary = next((m for m in ("cryptobot", "trc20", "ton") if m in found), None)
+        primary = next((m for m in ("cryptobot", "ton") if m in found), None)
         conn.execute(
             "UPDATE players SET saved_requisites=? WHERE user_id=?",
             (f"{_PREFIX[primary]}: {found[primary]}" if primary else None, user_id),

@@ -13,23 +13,21 @@ const mockWallet: Wallet = {
   balance: 955,
   pending_withdraw_lev: 200,
   requisites: {
-    deposit: { ton: null, trc20: null, cryptobot: null },
-    withdraw: { ton: null, trc20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', cryptobot: null },
+    deposit: {},
+    withdraw: { ton: 'UQBvW8Z5huBkMJYdnfAEM5JqTNkuWX3diqYENkWsIL0XggGG', cryptobot: null },
   },
   deposits: [
-    { id: 'p2', method: 'usdt', amount: '5 USDT', lev: 500, status: 'paid', details: 'CryptoBot · счёт #777', created_at: now - 3600 },
-    { id: 'i3', method: 'ton', amount: '0.5 TON', lev: 150, status: 'active', details: 'CryptoBot · счёт #778', created_at: now - 600 },
     { id: 'p1', method: 'stars', amount: '5 ⭐', lev: 50, status: 'paid', details: 'Telegram Stars', created_at: now - 86400 },
   ],
   withdrawals: [
-    { id: 3, lev: 200, method: 'trc20', asset: 'USDT', amount: '2.00 USDT', destination: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', status: 'pending', queue_position: 2, reject_reason: null, created_at: now - 300, processed_at: null },
-    { id: 2, lev: 300, method: 'cryptobot', asset: 'USDT', amount: '3.00 USDT', destination: '@CryptoBot', status: 'paid', queue_position: null, reject_reason: null, created_at: now - 7200, processed_at: now - 7000 },
+    { id: 3, lev: 200, method: 'stars', asset: 'XTR', amount: '117 ⭐', destination: '@Nikita_Kovalevsk', status: 'pending', queue_position: 2, reject_reason: null, created_at: now - 300, processed_at: null },
+    { id: 2, lev: 300, method: 'cryptobot', asset: 'TON', amount: '2.803 TON', destination: '@CryptoBot', status: 'paid', queue_position: null, reject_reason: null, created_at: now - 7200, processed_at: now - 7000 },
     { id: 1, lev: 300, method: 'ton', asset: 'TON', amount: '1.000 TON', destination: 'UQBvW8Z5huBkMJYdnfAEM5JqTNkuWX3diqYENkWsIL0XggGG', status: 'rejected', queue_position: null, reject_reason: 'Отклонено админом', created_at: now - 90000, processed_at: now - 80000 },
   ],
 };
 
 const METHOD_ICON: Record<string, string> = { stars: '⭐', usdt: '💵', ton: '💎', rub: '💳', cryptobot: '🤖', trc20: '💵' };
-const WD_METHOD: Record<string, string> = { cryptobot: 'CryptoBot', trc20: 'USDT · TRC20', ton: 'Кошелёк TON', stars: 'Звёзды' };
+const WD_METHOD: Record<string, string> = { cryptobot: 'CryptoBot · TON', trc20: 'USDT · TRC20', ton: 'TON-кошелёк', stars: 'Звёзды' };
 
 function depositStatus(d: Deposit) {
   if (d.status === 'paid') return <Chip tone="ok">Зачислено</Chip>;
@@ -167,7 +165,7 @@ export default function WalletPage() {
             <ArrowUpRight size={16} /> Вывести
           </button>
         </div>
-        <p className="mt-2 text-center text-[11px] text-ink-400">Криптой — во вкладке «Пополнение / вывод». Звёздами — в чате с ботом.</p>
+        <p className="mt-2 text-center text-[11px] text-ink-400">Пополнение — звёздами. Вывод в TON — во вкладке «Пополнение / вывод», звёздами — в чате с ботом.</p>
       </div>
 
       {/* Вкладки */}
@@ -191,7 +189,7 @@ export default function WalletPage() {
             {w.deposits.map((d) => <DepositRow key={d.id} d={d} />)}
           </div>
         ) : (
-          <Empty emoji="💸" text="Пополнений пока нет. Пополнить Lev можно звёздами или криптой в боте." />
+          <Empty emoji="💸" text="Пополнений пока нет. Пополнить Lev можно звёздами." />
         ))}
 
       {tab === 'withdrawals' &&
@@ -200,7 +198,7 @@ export default function WalletPage() {
             {w.withdrawals.map((x) => <WithdrawalRow key={x.id} w={x} />)}
           </div>
         ) : (
-          <Empty emoji="🏦" text="Выводов пока нет. Вывести Lev в крипту можно в боте." />
+          <Empty emoji="🏦" text="Выводов пока нет. Вывести Lev можно звёздами или в TON (GRAM)." />
         ))}
 
       <button

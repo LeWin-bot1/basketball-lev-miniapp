@@ -12,7 +12,7 @@ import type {
 } from '../types';
 import type {
   Me, Wallet, PublicProfile, Requisites, RequisitePurpose, RequisiteMethod,
-  CryptoConfig, CryptoInvoice, CryptoAsset, WithdrawMethod, WithdrawResult,
+  CryptoConfig, CryptoInvoice, CryptoAsset, WithdrawMethod, WithdrawResult, StarsInvoice,
 } from '../types/app';
 
 // Базовый URL API (в production заменить на реальный)
@@ -165,6 +165,8 @@ export const cryptoApi = {
   deposit: (asset: CryptoAsset, amount: string) =>
     fetchApi<CryptoInvoice>('/crypto/deposit', { method: 'POST', body: JSON.stringify({ asset, amount }) }),
   depositStatus: (id: number) => fetchApi<CryptoInvoice>(`/crypto/deposit/${id}`),
+  starsInvoice: (stars: number) =>
+    fetchApi<StarsInvoice>('/stars/invoice', { method: 'POST', body: JSON.stringify({ stars }) }),
   withdraw: (body: { method: WithdrawMethod; lev: number; asset?: CryptoAsset; address?: string }) =>
     fetchApi<WithdrawResult>('/crypto/withdraw', { method: 'POST', body: JSON.stringify(body) }),
 };

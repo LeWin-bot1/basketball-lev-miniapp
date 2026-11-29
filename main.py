@@ -809,10 +809,13 @@ def pop_menu(context: ContextTypes.DEFAULT_TYPE) -> str | None:
 # Тип -> (подпись кнопки, префикс в сохранённой строке)
 REQ_TYPES = {
     "trc20": ("💵 USDT · TRC20 (Tron)", "USDT-TRC20"),
-    "ton": ("💎 USDT / TON · сеть TON", "TON"),
+    "ton": ("💎 TON (GRAM) · свой кошелёк", "TON"),
     "cryptobot": ("🤖 Аккаунт @CryptoBot", "CRYPTOBOT"),
 }
 CRYPTO_REQ_PREFIXES = tuple(f"{pref}:" for _lbl, pref in REQ_TYPES.values())
+# По правилам Telegram крипта в ботах — только в сети TON (GRAM). TRC20 оставлен
+# в REQ_TYPES лишь для чтения старых данных, в меню его больше нет.
+ACTIVE_REQ_TYPES = ("ton", "cryptobot")
 
 _TRC20_RE = re.compile(r"^T[1-9A-HJ-NP-Za-km-z]{33}$")
 _TON_FRIENDLY_RE = re.compile(r"^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$")
@@ -837,8 +840,8 @@ def is_crypto_requisites(text: Optional[str]) -> bool:
 # purpose: "deposit" (кошельки, с которых игрок платит) | "withdraw" (куда выводить)
 # method:  "ton" | "trc20" | "cryptobot" (cryptobot — только для вывода)
 WALLET_METHODS = {
-    "deposit": ("ton", "trc20", "cryptobot"),
-    "withdraw": ("ton", "trc20", "cryptobot"),
+    "deposit": (),                     # пополнение — только звёздами, кошельки не нужны
+    "withdraw": ("ton", "cryptobot"),
 }
 METHOD_PREFIX = {m: REQ_TYPES[m][1] for m in REQ_TYPES}  # ton -> "TON", trc20 -> "USDT-TRC20", ...
 
@@ -897,7 +900,7 @@ def _sync_saved_requisites(conn, uid: int) -> None:
         "SELECT method, value FROM player_wallets WHERE user_id=? AND purpose='withdraw'", (uid,)
     ).fetchall()
     found = {r["method"]: r["value"] for r in rows}
-    for m in ("cryptobot", "trc20", "ton"):
+    for m in ("cryptobot", "ton"):
         if m in found:
             conn.execute(
                 "UPDATE players SET saved_requisites=? WHERE user_id=?",
@@ -967,8 +970,8 @@ def requisites_type_kb(cancel_cb: str = "menu") -> InlineKeyboardMarkup:
     else:
         # без Mini App (запуск на Mac без MINIAPP_URL) — все варианты прямо в чате
         rows += [
-            [InlineKeyboardButton(lbl, callback_data=f"req_type:{t}")]
-            for t, (lbl, _pref) in REQ_TYPES.items()
+            [InlineKeyboardButton(REQ_TYPES[t][0], callback_data=f"req_type:{t}")]
+            for t in ACTIVE_REQ_TYPES
         ]
     rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data=cancel_cb)])
     return InlineKeyboardMarkup(rows)
@@ -977,7 +980,7 @@ def requisites_type_kb(cancel_cb: str = "menu") -> InlineKeyboardMarkup:
 def need_requisites_text(reason: str) -> str:
     return (
         f"‼️ {reason}\n\n"
-        "Укажи кошелёк TON или USDT TRC20 в Mini App — или просто подключи "
+        "Укажи кошелёк TON (GRAM) в Mini App — или просто подключи "
         "свой аккаунт @CryptoBot (без адреса)."
     )
 
@@ -1262,10 +1265,9 @@ WITHDRAW_MIN = 100          # Lev
 STARS_WITHDRAW_MIN = 1      # минимальное количество Stars для заявки
 
 WITHDRAW_NOTE = (
-    "Вывод — только в криптовалюте. Доступные варианты реквизитов:\n"
-    "1) USDT · TRC20 (Tron) — адрес начинается с T\n"
-    "2) USDT / TON · сеть TON — адрес начинается с UQ или EQ\n"
-    "3) Аккаунт @CryptoBot — выплата прямо на твой Telegram\n\n"
+    "Вывод — звёздами или в TON (GRAM). Реквизиты для TON:\n"
+    "1) Кошелёк в сети TON — адрес начинается с UQ или EQ\n"
+    "2) Аккаунт @CryptoBot — выплата прямо на твой Telegram\n\n"
     "⚠️ Проверь адрес и сеть: перевод на неверный адрес вернуть нельзя."
 )
 
@@ -1370,10 +1372,10 @@ async def cmd_rules(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (
         "📜 <b>Правила Basketball Lev</b>\n\n"
         "‼️ <b>Очень важно</b>\n"
-        "Чтобы покупать и выводить Lev, ОБЯЗАТЕЛЬНО укажи крипто-реквизиты "
-        "(USDT TRC20, сеть TON или @CryptoBot) в разделе «✏️ Реквизиты».\n"
-        "Без сохранённых реквизитов бот не сможет вывести тебе ни звёзды, ни деньги, "
-        "а также не допустит до игр с другими игроками и покупки Lev.\n\n"
+        "Чтобы играть и выводить Lev, ОБЯЗАТЕЛЬНО укажи реквизиты для вывода "
+        "(кошелёк TON (GRAM) или @CryptoBot) в разделе «🔐 Реквизиты».\n"
+        "Без сохранённых реквизитов бот не допустит до игр с другими игроками.\n\n"
+        "💸 Пополнение Lev — только звёздами ⭐. Вывод — звёздами или в TON (GRAM).\n\n"
         "🎯 <b>Как идёт игра</b>\n"
         "• Игра идёт <b>на попадание</b>, очков нет.\n"
         "• Игроки бросают мяч 🏀 по очереди.\n"
@@ -1453,10 +1455,10 @@ async def rules_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (
         "📜 <b>Правила Basketball Lev</b>\n\n"
         "‼️ <b>Очень важно</b>\n"
-        "Чтобы покупать и выводить Lev, ОБЯЗАТЕЛЬНО укажи крипто-реквизиты "
-        "(USDT TRC20, сеть TON или @CryptoBot) в разделе «✏️ Реквизиты».\n"
-        "Без сохранённых реквизитов бот не сможет вывести тебе ни звёзды, ни деньги, "
-        "а также не допустит до игр с другими игроками и покупки Lev.\n\n"
+        "Чтобы играть и выводить Lev, ОБЯЗАТЕЛЬНО укажи реквизиты для вывода "
+        "(кошелёк TON (GRAM) или @CryptoBot) в разделе «🔐 Реквизиты».\n"
+        "Без сохранённых реквизитов бот не допустит до игр с другими игроками.\n\n"
+        "💸 Пополнение Lev — только звёздами ⭐. Вывод — звёздами или в TON (GRAM).\n\n"
         "🎯 <b>Как идёт игра</b>\n"
         "• Игра идёт <b>на попадание</b>, очков нет.\n"
         "• Игроки бросают мяч 🏀 по очереди.\n"
@@ -1536,7 +1538,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "⚔️ Вызывай друзей или находи соперника за секунды\n"
             "💰 <b>Зарабатывай реальные деньги</b> в каждой дуэли\n"
             "🏆 Участвуй в турнирах и выигрывай <b>эксклюзивные призы</b>\n"
-            "💎 Выводи выигрыш в криптовалюте (USDT / TON) и в Telegram Stars ⭐\n\n"
+            "💎 Выводи выигрыш в Telegram Stars ⭐ или в TON (GRAM)\n\n"
             "👇 <b>Жми «Старт» — первая дуэль уже ждёт!</b>"
         )
 
@@ -1685,7 +1687,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ввод реквизитов (адрес кошелька)
     if context.user_data.get("await_requisites"):
         req_type = context.user_data.get("await_requisites")
-        if req_type not in ("trc20", "ton"):
+        if req_type != "ton":
             context.user_data.pop("await_requisites", None)
             return await update.message.reply_text(
                 "Выбери, куда выводить:",
@@ -1916,9 +1918,12 @@ async def friend_stars_soon(update: Update, context: ContextTypes.DEFAULT_TYPE):
 #   покупка (пополнение): star, usdt, ton       — игрок платит 1 ед. и получает N Lev
 #   вывод:                star_out, usdt_out, ton_out — игрок отдаёт N Lev за 1 ед.
 # Меняются админом: /setrate usdt 100, /setrate usdt_out 110 и т.д.
+# 1 Lev ≈ 1 цент. Пополнение 1⭐ → 1.3 Lev (столько ты получаешь от Telegram),
+# вывод 1⭐ = 1.7 Lev (столько звезда стоит на Fragment), 1 TON ≈ цена TON × 100 + ~4%.
+# Пополнение — только звёздами (правила Telegram); usdt/ton/usdt_out оставлены для старых данных.
 DEFAULT_RATES = {
-    "star": 10.0, "usdt": 100.0, "ton": 300.0,
-    "star_out": 12.0, "usdt_out": 100.0, "ton_out": 300.0,
+    "star": 1.3, "usdt": 100.0, "ton": 100.0,
+    "star_out": 1.7, "usdt_out": 104.0, "ton_out": 107.0,
 }
 RATE_LABELS = {
     "star": "1 ⭐", "usdt": "1 USDT", "ton": "1 TON",
@@ -1927,7 +1932,7 @@ RATE_LABELS = {
 CURRENCY_NAMES = {"star": "⭐ Stars", "usdt": "💵 USDT", "ton": "💎 TON"}
 STARS_WITHDRAW_FRAGMENT_MIN = 50          # Fragment продаёт звёзды от 50 штук
 STARS_WITHDRAW_PRESETS = [50, 100, 250, 500]
-STAR_TOPUP_OPTIONS = [1, 5, 25, 100]
+STAR_TOPUP_OPTIONS = [50, 100, 250, 500]
 STARS_DEPOSIT_MAX = 10000
 CRYPTO_TOPUP_OPTIONS = {
     "USDT": ["0.1", "1", "5", "10"],
@@ -1961,8 +1966,11 @@ def rates_text(kind: str = "in") -> str:
     def unit(k):
         return "1 ⭐" if k == "star" else f"1 {k.upper()}"
 
-    buy = "\n".join(f"• {unit(k)} → {get_rate(k):g} Lev" for k in ("star", "usdt", "ton"))
-    sell = "\n".join(f"• {get_rate(k + '_out'):g} Lev → {unit(k)}" for k in ("star", "usdt", "ton"))
+    buy = f"• 1 ⭐ → {get_rate('star'):g} Lev"
+    sell = (
+        f"• {get_rate('star_out'):g} Lev → 1 ⭐\n"
+        f"• {get_rate('ton_out'):g} Lev → 1 TON (GRAM)"
+    )
     if kind == "in":
         return buy
     if kind == "out":
@@ -2051,9 +2059,7 @@ def crypto_webapp_btn(tab: str, label: str) -> Optional[InlineKeyboardButton]:
 def topup_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [crypto_webapp_btn("deposit", "🪙 Криптой (USDT / TON)")
-             or InlineKeyboardButton("🪙 Криптой (USDT / TON)", callback_data="topup_crypto")],
-            [InlineKeyboardButton("⭐ Звёздами", callback_data="topup_stars")],
+            [InlineKeyboardButton("⭐ Пополнить звёздами", callback_data="topup_stars")],
             [history_btn("deposits")],
             [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
         ]
@@ -2061,22 +2067,8 @@ def topup_menu_kb() -> InlineKeyboardMarkup:
 
 
 async def shop_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Меню пополнения Lev (раньше — пакеты за рубли)."""
-    q = update.callback_query
-    await q.answer()
-
-    # для пополнения реквизиты не нужны (адрес спросим при выводе)
-    await delete_and_send_new(
-        q,
-        f"💸 <b>Пополнение Lev</b>\n💰 Баланс: {get_lev(q.from_user.id)} Lev\n\n"
-        "Выбери способ:\n"
-        "🪙 Криптой (USDT / TON)\n"
-        "⭐ Звёздами\n\n"
-        "Lev начисляются автоматически сразу после оплаты.\n\n"
-        f"Курс покупки:\n{rates_text('in')}",
-        reply_markup=topup_menu_kb(),
-        parse_mode=ParseMode.HTML,
-    )
+    """Пополнение Lev — только звёздами (правила Telegram для цифровых товаров)."""
+    return await topup_stars_btn(update, context)
 
 
 async def topup_stars_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2086,13 +2078,17 @@ async def topup_stars_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton(f"{n} ⭐ → {lev_for('star', n)} Lev", callback_data=f"topup_star:{n}")]
         for n in STAR_TOPUP_OPTIONS
     ]
-    kb.append([InlineKeyboardButton("↩️ Назад", callback_data="shop")])
+    kb.append([history_btn("deposits")])
+    kb.append([InlineKeyboardButton("🏠 Главное меню", callback_data="menu")])
     context.user_data["await_wd"] = "stars_deposit"
     context.user_data["wd"] = {"method": "stars_deposit"}
     await delete_and_send_new(
         q,
-        f"⭐ <b>Пополнение звёздами</b>\nКурс: 1 ⭐ → {get_rate('star'):g} Lev\n\n"
-        "Напиши, сколько звёзд потратить (например, <code>70</code>), или выбери ниже:",
+        f"💸 <b>Пополнение Lev звёздами</b>\n💰 Баланс: {get_lev(q.from_user.id)} Lev\n"
+        f"Курс: 1 ⭐ → {get_rate('star'):g} Lev\n\n"
+        "Напиши, сколько звёзд потратить (например, <code>70</code>), или выбери ниже.\n"
+        "Lev начислятся сразу после оплаты.\n\n"
+        "Нет звёзд? Их можно купить в Telegram или за GRAM (TON) на fragment.com.",
         parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup(kb),
     )
@@ -2308,12 +2304,38 @@ async def check_crypto_invoices(bot, invoice_ids: List[int]) -> None:
 _crypto_watcher_task: Optional[asyncio.Task] = None
 APP = None  # запущенное приложение бота (ставит server.py), нужно API Mini App
 
+# Telegram запрещает принимать крипту за цифровые товары (Lev) — только Stars.
+CRYPTO_DEPOSITS_ENABLED = os.getenv("CRYPTO_DEPOSITS_ENABLED", "0").strip() == "1"
 CRYPTO_DEPOSIT_MIN = {"USDT": 0.1, "TON": 0.05}
+
+
+async def create_stars_invoice_link(uid: int, stars: int) -> dict:
+    """Ссылка на оплату звёздами для Mini App (WebApp.openInvoice). Lev начисляет тот же
+    обработчик successful_payment, что и для счёта в чате."""
+    if APP is None:
+        raise ValueError("Бот не запущен")
+    if stars < 1 or stars > STARS_DEPOSIT_MAX:
+        raise ValueError(f"Можно от 1 до {STARS_DEPOSIT_MAX} ⭐ за раз")
+    lev = lev_for("star", stars)
+    if lev < 1:
+        raise ValueError("Слишком мало звёзд")
+    payload = f"lev_stars:{uid}:{stars}:{lev}:{secrets.token_hex(3)}"
+    url = await APP.bot.create_invoice_link(
+        title=f"Пополнение {lev} Lev",
+        description=f"{stars} ⭐ → {lev} Lev",
+        payload=payload,
+        provider_token="",
+        currency="XTR",
+        prices=[LabeledPrice(label=f"{lev} Lev", amount=stars)],
+    )
+    return {"url": url, "stars": stars, "lev": lev}
 CRYPTO_DEPOSIT_MAX = 10000.0
 
 
 async def create_crypto_deposit(uid: int, asset: str, amount: float) -> dict:
-    """Создать счёт CryptoBot на пополнение (используют и бот, и Mini App)."""
+    """Создать счёт CryptoBot на пополнение (сейчас ВЫКЛЮЧЕНО правилами Telegram)."""
+    if not CRYPTO_DEPOSITS_ENABLED:
+        raise ValueError("Пополнение — только звёздами ⭐")
     if not CRYPTO_PAY_TOKEN:
         raise ValueError("Пополнение криптой пока не подключено")
     if asset not in CRYPTO_TOPUP_OPTIONS:
@@ -2399,13 +2421,12 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
     if method == "cryptobot":
         if not CRYPTO_PAY_TOKEN:
             raise ValueError("Вывод в CryptoBot временно недоступен")
-        if asset not in WD_DECIMALS:
-            raise ValueError("Выбери монету: USDT или TON")
+        asset = "TON"  # крипта в ботах — только в сети TON (GRAM)
         dest = f"CRYPTOBOT tg_id {u.id}"
         if "cryptobot" not in get_wallets(u.id, "withdraw"):
             set_wallet(u.id, "withdraw", "cryptobot", cryptobot_value(u))
     else:
-        asset = "USDT" if method == "trc20" else "TON"
+        asset = "TON"
         address = (address or get_wallets(u.id, "withdraw").get(method) or "").strip()
         if not valid_crypto_address(method, address):
             raise ValueError(
@@ -2514,7 +2535,7 @@ async def cinv_check_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def buy_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Старые кнопки покупки за рубли — больше не работают."""
     q = update.callback_query
-    await q.answer("Покупка за рубли отключена. Пополняй звёздами или криптой.", show_alert=True)
+    await q.answer("Покупка за рубли отключена. Пополняй звёздами.", show_alert=True)
 
 
 async def cmd_setrate(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2705,9 +2726,8 @@ async def balance_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # -------------------- WITHDRAW / REQUISITES (LEV) --------------------
 # -------------------- ВЫВОД LEV В КРИПТУ --------------------
 WD_METHODS = {
-    "cryptobot": "🤖 Вывести в CryptoBot (USDT / TON)",
-    "trc20": "💵 Вывести USDT (TRC20) на сторонний кошелёк",
-    "ton": "💎 Вывести TON на сторонний кошелёк",
+    "cryptobot": "🤖 TON (GRAM) в @CryptoBot",
+    "ton": "💎 TON (GRAM) на свой кошелёк",
 }
 WD_METHOD_SHORT = {"cryptobot": "CryptoBot", "trc20": "USDT TRC20", "ton": "TON-кошелёк",
                    "stars": "Звёзды (Fragment)"}
@@ -2733,7 +2753,7 @@ def lev_to_crypto(lev: int, asset: str) -> str:
 
 
 def withdraw_menu_kb() -> InlineKeyboardMarkup:
-    wa = crypto_webapp_btn("withdraw", "🪙 Криптой (USDT / TON)")
+    wa = crypto_webapp_btn("withdraw", "💎 TON (GRAM)")
     if wa:
         # крипта оформляется во вкладке «Пополнение / вывод» Mini App
         rows = [[wa]]
@@ -2758,9 +2778,9 @@ async def withdraw_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (
         f"🏦 <b>Вывод Lev</b>\n💰 Баланс: {get_lev(q.from_user.id)} Lev\n\n"
         f"Курс вывода:\n{rates_text('out')}\n"
-        f"Минимум криптой: {WITHDRAW_MIN} Lev"
+        f"Минимум в TON: {WITHDRAW_MIN} Lev"
         + (f" · комиссия {fee:g}%" if fee else "")
-        + "\n\nВыбери способ:\n🪙 Криптой (USDT / TON)\n⭐ Звёздами"
+        + "\n\nВыбери способ:\n💎 TON (GRAM)\n⭐ Звёздами"
     )
     await delete_and_send_new(q, text, reply_markup=withdraw_menu_kb(), parse_mode=ParseMode.HTML)
 
@@ -2829,22 +2849,10 @@ async def wd_method_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["wd"] = {"method": "cryptobot"}
         if "cryptobot" not in get_wallets(q.from_user.id, "withdraw"):
             set_wallet(q.from_user.id, "withdraw", "cryptobot", cryptobot_value(q.from_user))
-        kb = InlineKeyboardMarkup(
-            [
-                [InlineKeyboardButton("💵 USDT", callback_data="wd_asset:USDT"),
-                 InlineKeyboardButton("💎 TON", callback_data="wd_asset:TON")],
-                [InlineKeyboardButton("↩️ Назад", callback_data="withdraw_menu")],
-            ]
-        )
-        return await delete_and_send_new(
-            q,
-            "🤖 Вывод в @CryptoBot — деньги придут прямо на твой Telegram, без адреса и комиссии сети.\n\n"
-            "⚠️ Перед выводом открой @CryptoBot и нажми «Старт», иначе перевод не дойдёт.\n\n"
-            "В какой монете вывести?",
-            reply_markup=kb,
-        )
+        context.user_data["wd"]["asset"] = "TON"
+        return await _ask_wd_amount(q, context)
 
-    asset = "USDT" if method == "trc20" else "TON"
+    asset = "TON"
     context.user_data["wd"] = {"method": method, "asset": asset}
     context.user_data["await_wd"] = "address"
 
@@ -2854,11 +2862,7 @@ async def wd_method_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["wd"]["saved_address"] = addr
         rows.append([InlineKeyboardButton(f"✅ На сохранённый: {addr[:6]}…{addr[-4:]}", callback_data="wd_saved")])
     rows.append([InlineKeyboardButton("↩️ Назад", callback_data="withdraw_menu")])
-    hint = (
-        "Адрес USDT в сети TRC20 (Tron) — начинается с T, 34 символа."
-        if method == "trc20"
-        else "Адрес кошелька в сети TON — начинается с UQ или EQ, 48 символов."
-    )
+    hint = "Адрес кошелька в сети TON — начинается с UQ или EQ, 48 символов."
     await delete_and_send_new(
         q,
         f"{WD_METHODS[method]}\n\n✍️ Отправь адрес кошелька одним сообщением.\n{hint}\n\n"
@@ -2872,7 +2876,7 @@ async def wd_asset_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await q.answer()
     asset = q.data.split(":")[1]
     wd = context.user_data.get("wd")
-    if not wd or wd.get("method") != "cryptobot" or asset not in WD_DECIMALS:
+    if not wd or wd.get("method") != "cryptobot" or asset != "TON":
         return await withdraw_menu(update, context)
     wd["asset"] = asset
     await _ask_wd_amount(q, context)
@@ -3416,7 +3420,7 @@ async def requisites_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     push_menu(context, "requisites_menu")
 
     uid = q.from_user.id
-    names = {"ton": "TON", "trc20": "USDT TRC20", "cryptobot": "@CryptoBot"}
+    names = {"ton": "TON (GRAM)", "cryptobot": "@CryptoBot"}
 
     def block(purpose: str) -> str:
         w = get_wallets(uid, purpose)
@@ -3429,7 +3433,6 @@ async def requisites_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (
         "🔐 <b>Реквизиты</b>\n\n"
         f"<b>Для вывода</b> (куда отправим выигрыш):\n{block('withdraw')}\n\n"
-        f"<b>Для пополнения</b> (кошельки, с которых ты платишь):\n{block('deposit')}\n\n"
         "Изменить реквизиты — в Mini App. Или подключи аккаунт @CryptoBot кнопкой ниже:"
     )
     await delete_and_send_new(q, text, reply_markup=requisites_type_kb(), parse_mode=ParseMode.HTML)
@@ -3445,7 +3448,7 @@ async def req_type_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
     req_type = q.data.split(":")[1]
-    if req_type not in REQ_TYPES:
+    if req_type not in ACTIVE_REQ_TYPES:
         return
     u = q.from_user
     ensure_player(u)
@@ -6573,7 +6576,7 @@ def build_app():
     app.add_handler(CallbackQueryHandler(buy_btn, pattern=r"^buy:.+"))
     app.add_handler(CallbackQueryHandler(topup_stars_btn, pattern=r"^topup_stars$"))
     app.add_handler(CallbackQueryHandler(rates_menu_btn, pattern=r"^rates_menu$"))
-    app.add_handler(CallbackQueryHandler(wd_method_btn, pattern=r"^wd:(cryptobot|trc20|ton)$"))
+    app.add_handler(CallbackQueryHandler(wd_method_btn, pattern=r"^wd:(cryptobot|ton)$"))
     app.add_handler(CallbackQueryHandler(wd_asset_btn, pattern=r"^wd_asset:"))
     app.add_handler(CallbackQueryHandler(wd_saved_btn, pattern=r"^wd_saved$"))
     app.add_handler(CallbackQueryHandler(wd_confirm_btn, pattern=r"^wd_confirm$"))
@@ -6584,9 +6587,9 @@ def build_app():
     app.add_handler(CommandHandler("backup", cmd_backup))
     app.add_handler(CallbackQueryHandler(invoice_cancel_btn, pattern=r"^invoice_cancel$"))
     app.add_handler(CallbackQueryHandler(topup_star_amount_btn, pattern=r"^topup_star:\d+$"))
-    app.add_handler(CallbackQueryHandler(topup_crypto_btn, pattern=r"^topup_crypto$"))
-    app.add_handler(CallbackQueryHandler(topup_asset_btn, pattern=r"^topup_asset:"))
-    app.add_handler(CallbackQueryHandler(topup_crypto_amount_btn, pattern=r"^topup_c:"))
+    # пополнение криптой выключено (Telegram: цифровые товары — только за звёзды);
+    # старые кнопки ведут в пополнение звёздами
+    app.add_handler(CallbackQueryHandler(shop_btn, pattern=r"^(topup_crypto|topup_asset:.*|topup_c:.*)$"))
     app.add_handler(CallbackQueryHandler(cinv_check_btn, pattern=r"^cinv_check:\d+$"))
     app.add_handler(CommandHandler("setrate", cmd_setrate))
     app.add_handler(CommandHandler("rates", cmd_rates))
