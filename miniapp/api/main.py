@@ -363,6 +363,17 @@ async def crypto_deposit(body: dict = Body(...), user: TelegramInitData = Depend
         raise HTTPException(status_code=502, detail="CryptoBot не ответил, попробуйте ещё раз") from exc
 
 
+@app.post("/api/wd/{wid}/support")
+async def wd_support(wid: int, user: TelegramInitData = Depends(get_current_user)):
+    """«Не пришло»: убрать сообщение о выплате и вернуть ссылку на чат поддержки."""
+    b = _bot()
+    try:
+        link = await b.wd_support_redirect(user.user.id, wid)
+    except Exception:
+        link = b.support_link()
+    return {"link": link}
+
+
 @app.post("/api/stars/invoice")
 async def stars_invoice(body: dict = Body(...), user: TelegramInitData = Depends(get_current_user)):
     """Ссылка на оплату звёздами для WebApp.openInvoice: {"stars": 100}."""

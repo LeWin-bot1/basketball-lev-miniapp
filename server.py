@@ -84,6 +84,43 @@ async def spa_index():
     return _index_response()
 
 
+SUPPORT_REDIRECT_HTML = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Поддержка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>html,body{margin:0;height:100%;background:#0d0d0f;color:#e8c96a;
+font:600 16px -apple-system,system-ui,sans-serif;display:flex;align-items:center;justify-content:center}</style>
+</head><body><div>Открываем чат поддержки…</div>
+<script>
+(function () {
+  var tg = window.Telegram && Telegram.WebApp;
+  var wid = new URLSearchParams(location.search).get("wid") || "0";
+  var done = false;
+  function go(link) {
+    if (done) return; done = true;
+    try { tg.openTelegramLink(link); } catch (e) { location.href = link; }
+    setTimeout(function () { try { tg.close(); } catch (e) {} }, 400);
+  }
+  try { tg.ready(); } catch (e) {}
+  fetch("/api/wd/" + encodeURIComponent(wid) + "/support", {
+    method: "POST", headers: { "X-Telegram-Init-Data": (tg && tg.initData) || "" }
+  }).then(function (r) { return r.json(); })
+    .then(function (d) { go(d.link || "__FALLBACK__"); })
+    .catch(function () { go("__FALLBACK__"); });
+  setTimeout(function () { go("__FALLBACK__"); }, 6000);
+})();
+</script></body></html>"""
+
+
+@app.get("/go/support")
+async def go_support():
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(
+        SUPPORT_REDIRECT_HTML.replace("__FALLBACK__", bot_module.support_link()),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
+
 @app.get("/{full_path:path}")
 async def spa_fallback(full_path: str):
     if full_path.startswith(("api/", "ws/", "api", "ws")):

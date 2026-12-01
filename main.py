@@ -1038,7 +1038,9 @@ async def cmd_setsupport(update: Update, context: ContextTypes.DEFAULT_TYPE):
     link = (context.args[0] if context.args else "").strip()
     if link.startswith("@"):
         link = f"https://t.me/{link[1:]}"
-    if not link.startswith(("https://t.me/", "http://t.me/", "tg://")):
+    if link.startswith("http://t.me/"):
+        link = "https://" + link[len("http://"):]
+    if not link.startswith("https://t.me/"):
         return await update.message.reply_text(
             f"Сейчас поддержка: {support_link()}\n\n"
             "Использование: /setsupport https://t.me/ссылка_на_чат (или @username)"
@@ -3218,18 +3220,52 @@ async def _wd_paid_notify(bot, uid: int, wid: int, details: str):
     kb = InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("✅ Всё пришло", callback_data=f"wdack_ok:{wid}")],
-            [InlineKeyboardButton("❌ Не пришло — связаться с поддержкой", callback_data=f"wdack_no:{wid}")],
+            [_wd_support_btn(wid)],
         ]
     )
     try:
-        await bot.send_message(
+        msg = await bot.send_message(
             uid,
             f"✅ <b>Заявка #{wid} выведена!</b>\n{details}\n\nПроверь свой кошелёк.",
             reply_markup=kb,
             parse_mode=ParseMode.HTML,
         )
+        set_config(f"wdmsg:{wid}", f"{uid}:{msg.message_id}")
     except Exception:
         pass
+
+
+def _wd_support_btn(wid: int) -> InlineKeyboardButton:
+    """«Не пришло»: через мини-страницу — она убирает сообщение и сразу открывает чат поддержки.
+    Без Mini App — обычная кнопка (сообщение уберём, ссылку пришлём)."""
+    label = "❌ Не пришло — связаться с поддержкой"
+    if MINIAPP_URL:
+        return InlineKeyboardButton(label, web_app=WebAppInfo(url=f"{MINIAPP_URL}/go/support?wid={wid}"))
+    return InlineKeyboardButton(label, callback_data=f"wdack_no:{wid}")
+
+
+async def wd_support_redirect(uid: int, wid: int) -> str:
+    """Игрок нажал «Не пришло»: убираем сообщение о выплате, сообщаем админу, отдаём ссылку поддержки."""
+    conn = db()
+    row = conn.execute("SELECT * FROM withdraw_requests WHERE id=?", (wid,)).fetchone()
+    conn.close()
+    if not row or row["user_id"] != uid:
+        return support_link()
+    stored = get_config(f"wdmsg:{wid}") or ""
+    if stored and APP is not None:
+        try:
+            chat_s, mid_s = stored.split(":")
+            await APP.bot.delete_message(int(chat_s), int(mid_s))
+        except Exception:  # noqa: BLE001
+            pass
+        set_config(f"wdmsg:{wid}", "")
+        await send_wd_notice(
+            APP.bot,
+            f"⚠️ Игрок {display_name(uid)} (id={uid}) сообщил: вывод #{wid} НЕ пришёл.\n"
+            f"Сумма: {row['crypto_amount'] or ''} {row['asset'] or ''} ({row['lev']} Lev)\n"
+            f"Куда: {row['external_address'] or '@CryptoBot'}",
+        )
+    return support_link()
 
 
 async def wd_ack_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
