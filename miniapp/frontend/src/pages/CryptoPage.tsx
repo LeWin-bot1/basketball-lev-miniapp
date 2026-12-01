@@ -197,7 +197,12 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
   return (
     <div className="space-y-3">
       <div className="card p-4">
-        <div className="label mb-2">Куда вывести TON (GRAM)</div>
+        <div className="mb-2 flex items-center justify-between">
+          <div className="label">Куда вывести TON (GRAM)</div>
+          <button onClick={() => { haptic(); navigate('/requisites?tab=withdraw'); }} className="text-xs font-semibold text-gold-400">
+            🔐 Реквизиты →
+          </button>
+        </div>
         <div className="space-y-2">
           {METHODS.map((m) => (
             <button

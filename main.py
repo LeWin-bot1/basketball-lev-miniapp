@@ -2779,7 +2779,6 @@ def withdraw_menu_kb() -> InlineKeyboardMarkup:
         rows = [[InlineKeyboardButton(lbl, callback_data=f"wd:{m}")] for m, lbl in WD_METHODS.items()]
     rows.append([InlineKeyboardButton("⭐ Звёздами", callback_data="wd_stars")])
     rows.append([history_btn("withdrawals")])
-    rows.append([requisites_webapp_btn("withdraw") or InlineKeyboardButton("🔐 Реквизиты", callback_data="requisites_menu")])
     rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="menu")])
     return InlineKeyboardMarkup(rows)
 
