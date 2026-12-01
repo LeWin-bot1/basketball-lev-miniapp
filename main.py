@@ -1020,11 +1020,145 @@ async def cmd_addlev(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"✅ Готово. Баланс {target}: {get_lev(target)} Lev")
 
 
+def support_chat_id() -> int:
+    """Чат поддержки: группа (/setsupportchat) или личка админа."""
+    v = get_config("support_chat_id") or os.getenv("SUPPORT_CHAT_ID", "")
+    try:
+        return int(v) if v else ADMIN_ID
+    except ValueError:
+        return ADMIN_ID
+
+
+def _support_map(chat_id: int, msg_id: int, user_id: int) -> None:
+    conn = db()
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS support_map (chat_id INTEGER, msg_id INTEGER, user_id INTEGER, "
+        "PRIMARY KEY (chat_id, msg_id))"
+    )
+    conn.execute("INSERT OR REPLACE INTO support_map VALUES (?,?,?)", (chat_id, msg_id, user_id))
+    conn.commit()
+    conn.close()
+
+
+def _support_lookup(chat_id: int, msg_id: int) -> Optional[int]:
+    conn = db()
+    try:
+        row = conn.execute(
+            "SELECT user_id FROM support_map WHERE chat_id=? AND msg_id=?", (chat_id, msg_id)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    conn.close()
+    return row["user_id"] if row else None
+
+
+async def support_ticket(bot, uid: int, header: str, from_chat: Optional[int] = None,
+                         message_id: Optional[int] = None) -> bool:
+    """Обращение игрока → в чат поддержки. Ответ (reply) на это сообщение уйдёт игроку."""
+    chat = support_chat_id()
+    if not chat:
+        return False
+    text = (
+        f"{header}\nИгрок: {display_name(uid)} (id={uid})\n\n"
+        "↩️ Ответь на это сообщение (Reply) — ответ уйдёт игроку."
+    )
+    try:
+        head = await bot.send_message(chat, text)
+        _support_map(chat, head.message_id, uid)
+        if from_chat and message_id:
+            cp = await bot.copy_message(chat, from_chat, message_id, reply_to_message_id=head.message_id)
+            _support_map(chat, cp.message_id, uid)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[support] не удалось отправить в {chat}: {e!r}")
+        return False
+
+
+def _support_sent_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("✍️ Дописать", callback_data="support_btn")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
+        ]
+    )
+
+
+async def support_user_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Игрок в режиме «Поддержка» прислал сообщение (текст, фото, файл) — пересылаем."""
+    if context.user_data.get("await_wd") != "support":
+        return
+    msg = update.effective_message
+    if not msg or msg.successful_payment:
+        return
+    context.user_data.pop("await_wd", None)
+    uid = update.effective_user.id
+    ok = await support_ticket(context.bot, uid, "🆘 Новое обращение", msg.chat_id, msg.message_id)
+    reply = await msg.reply_text(
+        "✅ Сообщение отправлено в поддержку. Ответ придёт сюда, в этот чат."
+        if ok else "😔 Не удалось отправить сообщение. Попробуй ещё раз чуть позже.",
+        reply_markup=_support_sent_kb(),
+    )
+    set_last_menu(msg.chat_id, reply.message_id)
+    raise ApplicationHandlerStop
+
+
+async def support_reply_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Ответ поддержки (Reply на обращение в чате поддержки) → игроку."""
+    msg = update.effective_message
+    if not msg or not msg.reply_to_message:
+        return
+    chat = update.effective_chat
+    uid = _support_lookup(chat.id, msg.reply_to_message.message_id)
+    if not uid:
+        return
+    if chat.type == "private" and not is_admin(update.effective_user.id):
+        return
+    try:
+        await context.bot.send_message(
+            uid, "💬 <b>Ответ поддержки:</b>", parse_mode=ParseMode.HTML
+        )
+        await context.bot.copy_message(
+            uid, chat.id, msg.message_id,
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton("✍️ Ответить", callback_data="support_btn")],
+                    [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
+                ]
+            ),
+        )
+        _support_map(chat.id, msg.message_id, uid)  # можно продолжать отвечать на свой же ответ
+        try:
+            await context.bot.set_message_reaction(chat.id, msg.message_id, reaction="👍")
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception as e:  # noqa: BLE001
+        await msg.reply_text(f"Не удалось доставить ответ игроку: {e}"[:200])
+    raise ApplicationHandlerStop
+
+
+async def cmd_setsupportchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/setsupportchat — в группе: обращения в поддержку будут приходить сюда. off — в личку."""
+    u, chat = update.effective_user, update.effective_chat
+    if not u or not is_admin(u.id):
+        return await update.message.reply_text(
+            f"⛔ Команда только для админа бота.\nТвой id: {u.id if u else '—'}"
+        )
+    if context.args and context.args[0].lower() in ("off", "me", "0"):
+        set_config("support_chat_id", "")
+        return await update.message.reply_text("✅ Обращения в поддержку снова приходят тебе в личку.")
+    set_config("support_chat_id", str(chat.id))
+    await update.message.reply_text(
+        "✅ Готово! Обращения игроков в поддержку будут приходить в этот чат.\n"
+        "Чтобы ответить игроку — сделай Reply (Ответить) на его сообщение.\n"
+        "Вернуть в личку: /setsupportchat off"
+    )
+
+
 async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """В группах (чат заявок) бот молчит: работает только /setwdchat и кнопки заявок."""
     msg = update.effective_message
     text = (msg.text or "") if msg else ""
-    if text.split("@")[0].split(" ")[0] == "/setwdchat":
+    if text.split("@")[0].split(" ")[0] in ("/setwdchat", "/setsupportchat"):
         return
     raise ApplicationHandlerStop
 
@@ -1513,13 +1647,20 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(text, reply_markup=back_to_main_kb())
 
 
+SUPPORT_PROMPT = (
+    "🛟 <b>Поддержка</b>\n\n"
+    "Напиши свой вопрос одним сообщением (можно приложить скриншот) — "
+    "ответ придёт сюда, в этот чат.\n"
+    "Отвечаем ежедневно с 10:00 до 22:00 (по Москве)."
+)
+
+
 async def cmd_support(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = (
-        "🛟 Поддержка\n\n"
-        "Наш ассистент @Nikita_Kovalevsk поможет по любым вопросам.\n"
-        "Он отвечает ежедневно с 10:00 до 22:00 (по Москве)."
+    context.user_data["await_wd"] = "support"
+    msg = await update.message.reply_text(
+        SUPPORT_PROMPT, parse_mode=ParseMode.HTML, reply_markup=back_to_main_kb()
     )
-    await update.message.reply_text(text, reply_markup=back_to_main_kb())
+    set_last_menu(update.effective_chat.id, msg.message_id)
 
 
 async def cmd_reset_welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1580,15 +1721,11 @@ async def support_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
 
-    text = (
-        "🛟 Поддержка\n\n"
-        "Наш ассистент @Nikita_Kovalevsk поможет по любым вопросам.\n"
-        "Он отвечает ежедневно с 10:00 до 22:00 (по Москве)."
-    )
-
+    context.user_data["await_wd"] = "support"
     await delete_and_send_new(
         q,
-        text,
+        SUPPORT_PROMPT,
+        parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup(
             [[InlineKeyboardButton("🏠 Главное меню", callback_data="menu")]]
         ),
@@ -3229,25 +3366,20 @@ async def wd_ack_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return await q.answer("Отлично! Удачной игры 🏀")
 
     await q.answer()
-    await send_wd_notice(
-        context.bot,
-        f"⚠️ Игрок {display_name(row['user_id'])} (id={row['user_id']}) сообщил: "
-        f"вывод #{wid} НЕ пришёл.\n"
+    await support_ticket(
+        context.bot, row["user_id"],
+        f"⚠️ Вывод #{wid} НЕ пришёл\n"
         f"Сумма: {row['crypto_amount'] or ''} {row['asset'] or ''} ({row['lev']} Lev)\n"
         f"Куда: {row['external_address'] or '@CryptoBot'}",
     )
+    context.user_data["await_wd"] = "support"
     msg = await context.bot.send_message(
         q.from_user.id,
-        f"🛟 <b>Поддержка</b>\n\nНапиши @{SUPPORT_USERNAME} и укажи номер заявки <b>#{wid}</b> — "
-        "мы уже получили уведомление и проверим перевод.\n"
-        "Отвечаем ежедневно с 10:00 до 22:00 (по Москве).",
+        f"🛟 <b>Поддержка</b>\n\nМы получили сигнал по заявке <b>#{wid}</b> и проверим перевод.\n"
+        "Если хочешь, опиши проблему одним сообщением (можно со скриншотом) — "
+        "ответ придёт сюда, в этот чат.\nОтвечаем ежедневно с 10:00 до 22:00 (по Москве).",
         parse_mode=ParseMode.HTML,
-        reply_markup=InlineKeyboardMarkup(
-            [
-                [InlineKeyboardButton("💬 Написать в поддержку", url=f"https://t.me/{SUPPORT_USERNAME}")],
-                [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
-            ]
-        ),
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 Главное меню", callback_data="menu")]]),
     )
     set_last_menu(q.from_user.id, msg.message_id)
 
@@ -3319,11 +3451,12 @@ async def wd_admin_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif action == "wadm_paid":
         if not _wd_set_status(wid, "paid", tx="manual"):
             return await q.answer("Заявка уже обработана.", show_alert=True)
-        unit = "⭐" if row["method"] == "stars" else row["asset"]
-        await _wd_paid_notify(
-            context.bot, row["user_id"], wid,
-            f"{row['crypto_amount']} {unit} отправлены на {row['external_address']}.",
-        )
+        # звёзды игрок видит сам (они приходят от Telegram) — без сообщения
+        if row["method"] != "stars":
+            await _wd_paid_notify(
+                context.bot, row["user_id"], wid,
+                f"{row['crypto_amount']} {row['asset']} отправлены на {row['external_address']}.",
+            )
     elif action == "wadm_rej":
         if not _wd_set_status(wid, "rejected", reason="Отклонено админом",
                               refund_to=(row["user_id"], row["lev"])):
@@ -6695,7 +6828,11 @@ def build_app():
     app.add_handler(CommandHandler("support", cmd_support))
     app.add_handler(CommandHandler("reset_welcome", cmd_reset_welcome))
     app.add_handler(CallbackQueryHandler(start_game_btn, pattern=r"^start_game$"))
+    app.add_handler(MessageHandler(filters.REPLY, support_reply_router), group=-3)
     app.add_handler(MessageHandler(~filters.ChatType.PRIVATE, ignore_group_messages), group=-2)
+    app.add_handler(
+        MessageHandler(filters.ChatType.PRIVATE & ~filters.COMMAND, support_user_input), group=-1
+    )
     app.add_handler(CallbackQueryHandler(clear_pending_input), group=-1)
     app.add_handler(CallbackQueryHandler(menu_btn, pattern=r"^menu$"))
 
@@ -6757,6 +6894,7 @@ def build_app():
     app.add_handler(CallbackQueryHandler(wd_ack_btn, pattern=r"^wdack_(ok|no):\d+$"))
     app.add_handler(CommandHandler("setfee", cmd_setfee))
     app.add_handler(CommandHandler("setwdchat", cmd_setwdchat))
+    app.add_handler(CommandHandler("setsupportchat", cmd_setsupportchat))
     app.add_handler(CommandHandler("addlev", cmd_addlev))
     app.add_handler(CommandHandler("backup", cmd_backup))
     app.add_handler(CallbackQueryHandler(invoice_cancel_btn, pattern=r"^invoice_cancel$"))
