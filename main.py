@@ -29,6 +29,7 @@ from telegram import (
 from telegram.constants import ParseMode
 from telegram.ext import (
     ApplicationBuilder,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -989,6 +990,42 @@ def is_admin(uid: int) -> bool:
     return bool(ADMIN_ID and uid == ADMIN_ID)
 
 
+def wd_chat_id() -> int:
+    """Куда присылать заявки на вывод: отдельный чат (/setwdchat в группе) или личка админа."""
+    v = get_config("wd_chat_id") or os.getenv("WD_CHAT_ID", "")
+    try:
+        return int(v) if v else ADMIN_ID
+    except ValueError:
+        return ADMIN_ID
+
+
+async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """В группах (чат заявок) бот молчит: работает только /setwdchat и кнопки заявок."""
+    msg = update.effective_message
+    text = (msg.text or "") if msg else ""
+    if text.split("@")[0].split(" ")[0] == "/setwdchat":
+        return
+    raise ApplicationHandlerStop
+
+
+async def cmd_setwdchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/setwdchat — отправить в группе: все заявки на вывод будут приходить сюда.
+    /setwdchat off — снова в личку админу."""
+    u, chat = update.effective_user, update.effective_chat
+    if not u or not is_admin(u.id):
+        return
+    if context.args and context.args[0].lower() in ("off", "me", "0"):
+        set_config("wd_chat_id", "")
+        return await update.message.reply_text("✅ Заявки на вывод снова приходят тебе в личку.")
+    set_config("wd_chat_id", str(chat.id))
+    where = "в этот чат" if chat.type != "private" else "тебе в личку"
+    await update.message.reply_text(
+        f"✅ Готово! Все новые заявки на вывод будут приходить {where}.\n"
+        "Нажимать кнопки «Выплатить / Отклонить» можешь только ты.\n"
+        "Вернуть в личку: /setwdchat off"
+    )
+
+
 def valid_requisites(text: str) -> bool:
     """Совместимость: валидны только крипто-реквизиты."""
     return is_crypto_requisites(text.strip())
@@ -1644,10 +1681,10 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
         # уведомление админу (как в cmd_swithdraw)
-        if ADMIN_ID:
+        if wd_chat_id():
             try:
                 await context.bot.send_message(
-                    ADMIN_ID,
+                    wd_chat_id(),
                     f"⭐ Новая заявка на вывод Stars #{swid}\n"
                     f"Игрок: {display_name(u.id)} (id={u.id})\n"
                     f"Сумма: {stars_amt} ⭐\n"
@@ -2474,9 +2511,9 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
         (wid,),
     ).fetchone()["c"]
     conn.close()
-    if ADMIN_ID and APP is not None:
+    if wd_chat_id() and APP is not None:
         try:
-            await APP.bot.send_message(ADMIN_ID, _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, method))
+            await APP.bot.send_message(wd_chat_id(), _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, method))
         except Exception:
             pass
     return {
@@ -3082,10 +3119,10 @@ async def wd_confirm_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [[history_btn("withdrawals")], [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")]]
         ),
     )
-    if ADMIN_ID:
+    if wd_chat_id():
         try:
             await context.bot.send_message(
-                ADMIN_ID, _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, wd["method"])
+                wd_chat_id(), _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, wd["method"])
             )
         except Exception:
             pass
@@ -3556,10 +3593,10 @@ async def cmd_withdraw(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     # уведомление админу
-    if ADMIN_ID:
+    if wd_chat_id():
         try:
             await context.bot.send_message(
-                ADMIN_ID,
+                wd_chat_id(),
                 f"💸 Новая заявка на вывод Lev #{wid}\n"
                 f"Игрок: {display_name(u.id)} (id={u.id})\n"
                 f"Сумма: {lev_amt} Lev\n"
@@ -3648,10 +3685,10 @@ async def cmd_swithdraw(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     # уведомление админу
-    if ADMIN_ID:
+    if wd_chat_id():
         try:
             await context.bot.send_message(
-                ADMIN_ID,
+                wd_chat_id(),
                 f"⭐ Новая заявка на вывод Stars #{swid}\n"
                 f"Игрок: {display_name(u.id)} (id={u.id})\n"
                 f"Сумма: {stars_amt} ⭐\n"
@@ -6541,6 +6578,7 @@ def build_app():
     app.add_handler(CommandHandler("support", cmd_support))
     app.add_handler(CommandHandler("reset_welcome", cmd_reset_welcome))
     app.add_handler(CallbackQueryHandler(start_game_btn, pattern=r"^start_game$"))
+    app.add_handler(MessageHandler(~filters.ChatType.PRIVATE, ignore_group_messages), group=-2)
     app.add_handler(CallbackQueryHandler(clear_pending_input), group=-1)
     app.add_handler(CallbackQueryHandler(menu_btn, pattern=r"^menu$"))
 
@@ -6600,6 +6638,7 @@ def build_app():
     app.add_handler(CallbackQueryHandler(wd_stars_n_btn, pattern=r"^wd_stars_n:\d+$"))
     app.add_handler(CallbackQueryHandler(wd_admin_btn, pattern=r"^wadm_(pay|paid|rej):\d+$"))
     app.add_handler(CommandHandler("setfee", cmd_setfee))
+    app.add_handler(CommandHandler("setwdchat", cmd_setwdchat))
     app.add_handler(CommandHandler("backup", cmd_backup))
     app.add_handler(CallbackQueryHandler(invoice_cancel_btn, pattern=r"^invoice_cancel$"))
     app.add_handler(CallbackQueryHandler(topup_star_amount_btn, pattern=r"^topup_star:\d+$"))
