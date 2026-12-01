@@ -1028,6 +1028,37 @@ async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TY
     raise ApplicationHandlerStop
 
 
+async def send_wd_notice(bot, text: str, reply_markup=None) -> None:
+    """Заявка на вывод → в чат заявок; если не вышло (бота нет в группе, группа
+    стала супергруппой и сменила id) — в личку админу, чтобы заявка не потерялась."""
+    chat = wd_chat_id()
+    if not chat:
+        return
+    try:
+        await bot.send_message(chat, text, reply_markup=reply_markup)
+        return
+    except Exception as e:  # noqa: BLE001
+        new_id = getattr(e, "new_chat_id", None)  # ChatMigrated: группа → супергруппа
+        if new_id:
+            set_config("wd_chat_id", str(new_id))
+            try:
+                await bot.send_message(new_id, text, reply_markup=reply_markup)
+                return
+            except Exception as e2:  # noqa: BLE001
+                e = e2
+        print(f"[wd-notice] не удалось отправить в {chat}: {e!r}")
+    if ADMIN_ID and chat != ADMIN_ID:
+        try:
+            await bot.send_message(
+                ADMIN_ID,
+                "⚠️ Не удалось отправить заявку в чат заявок — проверь, что бот в группе, "
+                "и повтори /setwdchat там.\n\n" + text,
+                reply_markup=reply_markup,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+
 async def cmd_setwdchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """/setwdchat — отправить в группе: все заявки на вывод будут приходить сюда.
     /setwdchat off — снова в личку админу."""
@@ -1707,8 +1738,8 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # уведомление админу (как в cmd_swithdraw)
         if wd_chat_id():
             try:
-                await context.bot.send_message(
-                    wd_chat_id(),
+                await send_wd_notice(
+                    context.bot,
                     f"⭐ Новая заявка на вывод Stars #{swid}\n"
                     f"Игрок: {display_name(u.id)} (id={u.id})\n"
                     f"Сумма: {stars_amt} ⭐\n"
@@ -2537,7 +2568,7 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
     conn.close()
     if wd_chat_id() and APP is not None:
         try:
-            await APP.bot.send_message(wd_chat_id(), _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, method))
+            await send_wd_notice(APP.bot, _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, method))
         except Exception:
             pass
     return {
@@ -3145,9 +3176,7 @@ async def wd_confirm_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     if wd_chat_id():
         try:
-            await context.bot.send_message(
-                wd_chat_id(), _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, wd["method"])
-            )
+            await send_wd_notice(context.bot, _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, wd["method"]))
         except Exception:
             pass
 
@@ -3619,8 +3648,8 @@ async def cmd_withdraw(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # уведомление админу
     if wd_chat_id():
         try:
-            await context.bot.send_message(
-                wd_chat_id(),
+            await send_wd_notice(
+                context.bot,
                 f"💸 Новая заявка на вывод Lev #{wid}\n"
                 f"Игрок: {display_name(u.id)} (id={u.id})\n"
                 f"Сумма: {lev_amt} Lev\n"
@@ -3711,8 +3740,8 @@ async def cmd_swithdraw(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # уведомление админу
     if wd_chat_id():
         try:
-            await context.bot.send_message(
-                wd_chat_id(),
+            await send_wd_notice(
+                context.bot,
                 f"⭐ Новая заявка на вывод Stars #{swid}\n"
                 f"Игрок: {display_name(u.id)} (id={u.id})\n"
                 f"Сумма: {stars_amt} ⭐\n"
