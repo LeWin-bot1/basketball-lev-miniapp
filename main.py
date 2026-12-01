@@ -999,6 +999,26 @@ def wd_chat_id() -> int:
         return ADMIN_ID
 
 
+async def cmd_addlev(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/addlev 1000 — начислить себе; /addlev 1000 <user_id> — игроку; минус списывает (только админ)."""
+    u = update.effective_user
+    if not u or not is_admin(u.id):
+        return
+    args = context.args or []
+    try:
+        amount = int(args[0])
+        target = int(args[1]) if len(args) > 1 else u.id
+    except (IndexError, ValueError):
+        return await update.message.reply_text(
+            "Использование:\n/addlev 1000 — себе\n/addlev 1000 123456789 — игроку по id\n/addlev -500 — списать"
+        )
+    if amount >= 0:
+        add_lev(target, amount)
+    elif not sub_lev_safe(target, -amount):
+        return await update.message.reply_text(f"Нельзя списать: на балансе {get_lev(target)} Lev.")
+    await update.message.reply_text(f"✅ Готово. Баланс {target}: {get_lev(target)} Lev")
+
+
 async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """В группах (чат заявок) бот молчит: работает только /setwdchat и кнопки заявок."""
     msg = update.effective_message
@@ -6643,6 +6663,7 @@ def build_app():
     app.add_handler(CallbackQueryHandler(wd_admin_btn, pattern=r"^wadm_(pay|paid|rej):\d+$"))
     app.add_handler(CommandHandler("setfee", cmd_setfee))
     app.add_handler(CommandHandler("setwdchat", cmd_setwdchat))
+    app.add_handler(CommandHandler("addlev", cmd_addlev))
     app.add_handler(CommandHandler("backup", cmd_backup))
     app.add_handler(CallbackQueryHandler(invoice_cancel_btn, pattern=r"^invoice_cancel$"))
     app.add_handler(CallbackQueryHandler(topup_star_amount_btn, pattern=r"^topup_star:\d+$"))
