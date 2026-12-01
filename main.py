@@ -1013,7 +1013,11 @@ async def cmd_setwdchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     /setwdchat off — снова в личку админу."""
     u, chat = update.effective_user, update.effective_chat
     if not u or not is_admin(u.id):
-        return
+        # подсказка, почему не сработало (анонимный админ группы / не тот ADMIN_ID)
+        return await update.message.reply_text(
+            f"⛔ Команда только для админа бота.\nТвой id: {u.id if u else '—'}\n"
+            "Если ты админ — проверь ADMIN_ID на Render и выключи «Анонимность» в правах группы."
+        )
     if context.args and context.args[0].lower() in ("off", "me", "0"):
         set_config("wd_chat_id", "")
         return await update.message.reply_text("✅ Заявки на вывод снова приходят тебе в личку.")
