@@ -19,7 +19,7 @@ const mockConfig: CryptoConfig = {
   balance: 955,
   rates: {},
   rates_out: { TON: 107 },
-  stars: { in: 1.3, out: 1.7, presets: [50, 100, 250, 500], max: 10000, out_min: 50 },
+  stars: { in: 1.3, out: 1.7, presets: [25, 50, 100, 500], max: 10000, out_min: 50 },
   withdraw: { min_lev: 100, fee_pct: 0, decimals: { TON: 3 }, saved: { ton: null, cryptobot: null } },
 };
 
@@ -45,7 +45,7 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
 
 function Deposit({ cfg, onPaid }: { cfg: CryptoConfig; onPaid: () => void }) {
   const rate = cfg.stars?.in ?? 1;
-  const presets = cfg.stars?.presets ?? [50, 100, 250, 500];
+  const presets = cfg.stars?.presets ?? [25, 50, 100, 500];
   const max = cfg.stars?.max ?? 10000;
   const [stars, setStars] = useState('');
   const [busy, setBusy] = useState(false);

@@ -1932,7 +1932,7 @@ RATE_LABELS = {
 CURRENCY_NAMES = {"star": "⭐ Stars", "usdt": "💵 USDT", "ton": "💎 TON"}
 STARS_WITHDRAW_FRAGMENT_MIN = 50          # Fragment продаёт звёзды от 50 штук
 STARS_WITHDRAW_PRESETS = [50, 100, 250, 500]
-STAR_TOPUP_OPTIONS = [50, 100, 250, 500]
+STAR_TOPUP_OPTIONS = [25, 50, 100, 500]
 STARS_DEPOSIT_MAX = 10000
 CRYPTO_TOPUP_OPTIONS = {
     "USDT": ["0.1", "1", "5", "10"],
@@ -2074,23 +2074,40 @@ async def shop_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def topup_stars_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
-    kb = [
-        [InlineKeyboardButton(f"{n} ⭐ → {lev_for('star', n)} Lev", callback_data=f"topup_star:{n}")]
+    pkg = [
+        InlineKeyboardButton(f"{n} ⭐ → {lev_for('star', n)} Lev", callback_data=f"topup_star:{n}")
         for n in STAR_TOPUP_OPTIONS
     ]
+    kb = [pkg[i:i + 2] for i in range(0, len(pkg), 2)]  # пакеты по два в ряд
+    kb.append([InlineKeyboardButton("✏️ Своя сумма", callback_data="topup_star_custom")])
     kb.append([history_btn("deposits")])
     kb.append([InlineKeyboardButton("🏠 Главное меню", callback_data="menu")])
-    context.user_data["await_wd"] = "stars_deposit"
-    context.user_data["wd"] = {"method": "stars_deposit"}
+    context.user_data.pop("await_wd", None)
+    context.user_data.pop("wd", None)
     await delete_and_send_new(
         q,
         f"💸 <b>Пополнение Lev звёздами</b>\n💰 Баланс: {get_lev(q.from_user.id)} Lev\n"
         f"Курс: 1 ⭐ → {get_rate('star'):g} Lev\n\n"
-        "Напиши, сколько звёзд потратить (например, <code>70</code>), или выбери ниже.\n"
+        "Выбери пакет или нажми «✏️ Своя сумма».\n"
         "Lev начислятся сразу после оплаты.\n\n"
         "Нет звёзд? Их можно купить в Telegram или за GRAM (TON) на fragment.com.",
         parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup(kb),
+    )
+
+
+async def topup_star_custom_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Своя сумма звёзд: ждём число сообщением."""
+    q = update.callback_query
+    await q.answer()
+    context.user_data["await_wd"] = "stars_deposit"
+    context.user_data["wd"] = {"method": "stars_deposit"}
+    await delete_and_send_new(
+        q,
+        f"✏️ <b>Своя сумма</b>\nКурс: 1 ⭐ → {get_rate('star'):g} Lev\n\n"
+        f"Напиши, сколько звёзд хочешь потратить (от 1 до {STARS_DEPOSIT_MAX}), например <code>70</code>:",
+        parse_mode=ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Назад", callback_data="shop")]]),
     )
 
 
@@ -6587,6 +6604,7 @@ def build_app():
     app.add_handler(CommandHandler("backup", cmd_backup))
     app.add_handler(CallbackQueryHandler(invoice_cancel_btn, pattern=r"^invoice_cancel$"))
     app.add_handler(CallbackQueryHandler(topup_star_amount_btn, pattern=r"^topup_star:\d+$"))
+    app.add_handler(CallbackQueryHandler(topup_star_custom_btn, pattern=r"^topup_star_custom$"))
     # пополнение криптой выключено (Telegram: цифровые товары — только за звёзды);
     # старые кнопки ведут в пополнение звёздами
     app.add_handler(CallbackQueryHandler(shop_btn, pattern=r"^(topup_crypto|topup_asset:.*|topup_c:.*)$"))
