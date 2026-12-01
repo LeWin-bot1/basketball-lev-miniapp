@@ -173,7 +173,7 @@ export default function TournamentsPage() {
       <div className="flex items-center justify-between mb-4">
         <h1 className="text-[22px] font-bold tracking-tight flex items-center gap-2">
           <Trophy className="text-gold-400" />
-          Турнир
+          Таблица турнира
         </h1>
         {!isDev && !finished && (
           <div className={`flex items-center gap-1 text-xs ${isConnected ? 'text-emerald-400' : 'text-ink-400'}`}>

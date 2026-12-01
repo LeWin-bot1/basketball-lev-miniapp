@@ -1109,9 +1109,9 @@ def main_menu(uid: int) -> InlineKeyboardMarkup:
         [InlineKeyboardButton("👤 Профиль", callback_data="profile")],
         [InlineKeyboardButton("▶️ Играть", callback_data="play_menu")],
         [
-            InlineKeyboardButton("🏆 Турнир", web_app=WebAppInfo(url=f"{MINIAPP_URL}/tournaments"))
+            InlineKeyboardButton("🏆 Таблица турнира", web_app=WebAppInfo(url=f"{MINIAPP_URL}/tournaments"))
             if MINIAPP_URL
-            else InlineKeyboardButton("🏆 Турнир", callback_data="tournaments_menu")
+            else InlineKeyboardButton("🏆 Таблица турнира", callback_data="tournaments_menu")
         ],
     ]
     
