@@ -44,6 +44,7 @@ load_dotenv(BASE_DIR / ".env")
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 PROVIDER_TOKEN = os.getenv("PROVIDER_TOKEN", "")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0") or 0)
+SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "Nikita_Kovalevsk").lstrip("@")
 if not BOT_TOKEN:
     raise SystemExit("Не задан BOT_TOKEN в .env")
 
@@ -3188,6 +3189,69 @@ async def _wd_notify(bot, uid: int, text: str):
         pass
 
 
+async def _wd_paid_notify(bot, uid: int, wid: int, details: str):
+    """Вывод выполнен: просим игрока подтвердить, что деньги пришли."""
+    kb = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("✅ Всё пришло", callback_data=f"wdack_ok:{wid}")],
+            [InlineKeyboardButton("❌ Не пришло — связаться с поддержкой", callback_data=f"wdack_no:{wid}")],
+        ]
+    )
+    try:
+        await bot.send_message(
+            uid,
+            f"✅ <b>Заявка #{wid} выведена!</b>\n{details}\n\nПроверь свой кошелёк.",
+            reply_markup=kb,
+            parse_mode=ParseMode.HTML,
+        )
+    except Exception:
+        pass
+
+
+async def wd_ack_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Ответ игрока на «вывод выполнен»: сообщение убираем, при проблеме — в поддержку."""
+    q = update.callback_query
+    action, wid_s = q.data.split(":")
+    wid = int(wid_s)
+    conn = db()
+    row = conn.execute("SELECT * FROM withdraw_requests WHERE id=?", (wid,)).fetchone()
+    conn.close()
+    if not row or row["user_id"] != q.from_user.id:
+        return await q.answer()
+    try:
+        await q.message.delete()
+    except Exception:
+        try:
+            await q.edit_message_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+    if action == "wdack_ok":
+        return await q.answer("Отлично! Удачной игры 🏀")
+
+    await q.answer()
+    await send_wd_notice(
+        context.bot,
+        f"⚠️ Игрок {display_name(row['user_id'])} (id={row['user_id']}) сообщил: "
+        f"вывод #{wid} НЕ пришёл.\n"
+        f"Сумма: {row['crypto_amount'] or ''} {row['asset'] or ''} ({row['lev']} Lev)\n"
+        f"Куда: {row['external_address'] or '@CryptoBot'}",
+    )
+    msg = await context.bot.send_message(
+        q.from_user.id,
+        f"🛟 <b>Поддержка</b>\n\nНапиши @{SUPPORT_USERNAME} и укажи номер заявки <b>#{wid}</b> — "
+        "мы уже получили уведомление и проверим перевод.\n"
+        "Отвечаем ежедневно с 10:00 до 22:00 (по Москве).",
+        parse_mode=ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton("💬 Написать в поддержку", url=f"https://t.me/{SUPPORT_USERNAME}")],
+                [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
+            ]
+        ),
+    )
+    set_last_menu(q.from_user.id, msg.message_id)
+
+
 def _wd_set_status(wid: int, status: str, *, tx: Optional[str] = None,
                    reason: Optional[str] = None, refund_to: Optional[Tuple[int, int]] = None,
                    from_statuses: Tuple[str, ...] = ("pending", "processing")) -> bool:
@@ -3248,17 +3312,17 @@ async def wd_admin_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _wd_set_status(wid, "pending", from_statuses=("processing",))
             return await q.answer(f"Не удалось отправить: {e}"[:190], show_alert=True)
         _wd_set_status(wid, "paid", tx=f"cryptobot:{res.get('transfer_id')}")
-        await _wd_notify(
-            context.bot, row["user_id"],
-            f"✅ Вывод #{wid} выполнен: {row['crypto_amount']} {row['asset']} отправлены в @CryptoBot.",
+        await _wd_paid_notify(
+            context.bot, row["user_id"], wid,
+            f"{row['crypto_amount']} {row['asset']} отправлены в @CryptoBot.",
         )
     elif action == "wadm_paid":
         if not _wd_set_status(wid, "paid", tx="manual"):
             return await q.answer("Заявка уже обработана.", show_alert=True)
-        await _wd_notify(
-            context.bot, row["user_id"],
-            f"✅ Вывод #{wid} выполнен: {row['crypto_amount']} {row['asset']} "
-            f"отправлены на {row['external_address']}.",
+        unit = "⭐" if row["method"] == "stars" else row["asset"]
+        await _wd_paid_notify(
+            context.bot, row["user_id"], wid,
+            f"{row['crypto_amount']} {unit} отправлены на {row['external_address']}.",
         )
     elif action == "wadm_rej":
         if not _wd_set_status(wid, "rejected", reason="Отклонено админом",
@@ -6690,6 +6754,7 @@ def build_app():
     app.add_handler(CallbackQueryHandler(wd_stars_btn, pattern=r"^wd_stars$"))
     app.add_handler(CallbackQueryHandler(wd_stars_n_btn, pattern=r"^wd_stars_n:\d+$"))
     app.add_handler(CallbackQueryHandler(wd_admin_btn, pattern=r"^wadm_(pay|paid|rej):\d+$"))
+    app.add_handler(CallbackQueryHandler(wd_ack_btn, pattern=r"^wdack_(ok|no):\d+$"))
     app.add_handler(CommandHandler("setfee", cmd_setfee))
     app.add_handler(CommandHandler("setwdchat", cmd_setwdchat))
     app.add_handler(CommandHandler("addlev", cmd_addlev))
