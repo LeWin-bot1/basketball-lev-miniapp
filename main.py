@@ -18,6 +18,9 @@ from typing import Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 from telegram import (
+    BotCommand,
+    BotCommandScopeAllPrivateChats,
+    BotCommandScopeDefault,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LabeledPrice,
@@ -1090,6 +1093,28 @@ async def cmd_setadminchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def private_command_gate(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """В личке с ботом работает только /start: любые другие команды молча удаляем
+    (админ-команды пишутся в отдельном чате «LEWIN бот команды»)."""
+    msg = update.effective_message
+    cmd = ((msg.text or "") if msg else "").split("@")[0].split(" ")[0].lower()
+    if cmd == "/start":
+        return
+    try:
+        await msg.delete()
+    except Exception:
+        pass
+    raise ApplicationHandlerStop
+
+
+async def delete_stray_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Стикеры, фото и прочее в личке вне операций — убираем."""
+    try:
+        await update.effective_message.delete()
+    except Exception:
+        pass
+
+
 async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """В группах бот молчит. Исключения: /setwdchat, /setadminchat и админ-команды
     в чате админ-команд (только от админа)."""
@@ -1938,12 +1963,11 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]),
         )
 
-    # дефолтный ответ на любой текст
-    await update.message.reply_text(
-        "Я тебя не совсем понял 🤔\n"
-        "Используй кнопки меню или команду /help.",
-        reply_markup=back_to_main_kb(),
-    )
+    # лишний текст вне операций — молча убираем, чат остаётся чистым
+    try:
+        await update.message.delete()
+    except Exception:
+        pass
 
 
 # -------------------- MENU: BACK --------------------
@@ -6795,6 +6819,13 @@ async def post_init(application) -> None:
     """
     ensure_crypto_tables()
     ensure_crypto_watcher(application)
+    # в меню команд у игроков — только /start
+    try:
+        cmds = [BotCommand("start", "Главное меню")]
+        await application.bot.set_my_commands(cmds, scope=BotCommandScopeDefault())
+        await application.bot.set_my_commands(cmds, scope=BotCommandScopeAllPrivateChats())
+    except Exception as e:  # noqa: BLE001
+        logging.warning("set_my_commands failed: %s", e)
     asyncio.create_task(wd_msg_cleanup_loop(application))
     # Описание бота («Что умеет этот бот?») — из BOT_DESCRIPTION.txt.
     # Заголовок «Что умеет этот бот?» Telegram добавляет сам, в тексте его быть не должно.
@@ -6832,6 +6863,9 @@ def build_app():
     app.add_handler(CommandHandler("reset_welcome", cmd_reset_welcome))
     app.add_handler(CallbackQueryHandler(start_game_btn, pattern=r"^start_game$"))
     app.add_handler(MessageHandler(~filters.ChatType.PRIVATE, ignore_group_messages), group=-2)
+    app.add_handler(
+        MessageHandler(filters.ChatType.PRIVATE & filters.COMMAND, private_command_gate), group=-2
+    )
     app.add_handler(CallbackQueryHandler(clear_pending_input), group=-1)
     app.add_handler(CallbackQueryHandler(menu_btn, pattern=r"^menu$"))
 
@@ -6963,6 +6997,12 @@ def build_app():
 
     # Любой текст (ставка друга / реквизиты / название команды / прочее)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_any))
+    app.add_handler(
+        MessageHandler(
+            filters.ChatType.PRIVATE & ~filters.TEXT & ~filters.COMMAND & ~filters.SUCCESSFUL_PAYMENT,
+            delete_stray_message,
+        )
+    )
 
 
     # ❌ Раньше тут был job_queue для авто-отчёта по звёздам каждые 2 часа.
