@@ -1128,8 +1128,10 @@ async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TY
     if cmd in ("/setwdchat", "/setadminchat"):
         return
     u = update.effective_user
+    # если чат команд не задан (например, база очистилась при деплое) — админ может писать
+    # команды в любой группе с ботом; если задан — только там
     if (cmd in ADMIN_GROUP_COMMANDS and u and is_admin(u.id)
-            and admin_chat_id() and update.effective_chat.id == admin_chat_id()):
+            and (not admin_chat_id() or update.effective_chat.id == admin_chat_id())):
         return
     raise ApplicationHandlerStop
 
