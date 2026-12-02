@@ -3140,6 +3140,11 @@ def _wd_admin_kb(wid: int, method: str) -> InlineKeyboardMarkup:
     )
 
 
+def wd_payment_comment(wid: int) -> str:
+    """Комментарий к переводу — игрок увидит его в уведомлении @CryptoBot / кошелька."""
+    return f"LEWIN: вывод #{wid} 🏀 Спасибо за игру!"
+
+
 def _wd_admin_text(r) -> str:
     method = r["method"] or "old"
     if method == "cryptobot":
@@ -3155,7 +3160,8 @@ def _wd_admin_text(r) -> str:
         f"К выплате: {r['crypto_amount'] or '—'} {r['asset'] or ''}\n"
         f"Способ: {WD_METHOD_SHORT.get(method, method)}\n"
         f"Куда: {dest}\n"
-        f"Статус: {withdraw_status_ru(r['status'])}"
+        + (f"Комментарий к переводу: {wd_payment_comment(r['id'])}\n" if method == "ton" else "")
+        + f"Статус: {withdraw_status_ru(r['status'])}"
     )
 
 
@@ -3230,7 +3236,7 @@ async def _wd_paid_notify(bot, uid: int, wid: int, details: str):
             reply_markup=kb,
             parse_mode=ParseMode.HTML,
         )
-        set_config(f"wdmsg:{wid}", f"{uid}:{msg.message_id}")
+        set_config(f"wdmsg:{wid}", f"{uid}:{msg.message_id}:{int(time.time())}")
     except Exception:
         pass
 
@@ -3244,6 +3250,31 @@ def _wd_support_btn(wid: int) -> InlineKeyboardButton:
     return InlineKeyboardButton(label, callback_data=f"wdack_no:{wid}")
 
 
+WD_MSG_TTL = 24 * 3600  # сообщение «Заявка выведена» само исчезает через сутки
+
+
+async def wd_msg_cleanup_loop(application) -> None:
+    """Раз в 10 минут убираем сообщения «Заявка выведена», на которые не ответили за сутки."""
+    while True:
+        try:
+            conn = db()
+            rows = conn.execute("SELECT key, value FROM config WHERE key LIKE 'wdmsg:%' AND value != ''").fetchall()
+            conn.close()
+            now = int(time.time())
+            for r in rows:
+                parts = (r["value"] or "").split(":")
+                if len(parts) < 3 or now - int(parts[2]) < WD_MSG_TTL:
+                    continue
+                try:
+                    await application.bot.delete_message(int(parts[0]), int(parts[1]))
+                except Exception:  # noqa: BLE001
+                    pass
+                set_config(r["key"], "")
+        except Exception as e:  # noqa: BLE001
+            logging.warning("wd msg cleanup error: %s", e)
+        await asyncio.sleep(600)
+
+
 async def wd_support_redirect(uid: int, wid: int) -> str:
     """Игрок нажал «Не пришло»: убираем сообщение о выплате, сообщаем админу, отдаём ссылку поддержки."""
     conn = db()
@@ -3254,7 +3285,7 @@ async def wd_support_redirect(uid: int, wid: int) -> str:
     stored = get_config(f"wdmsg:{wid}") or ""
     if stored and APP is not None:
         try:
-            chat_s, mid_s = stored.split(":")
+            chat_s, mid_s = stored.split(":")[:2]
             await APP.bot.delete_message(int(chat_s), int(mid_s))
         except Exception:  # noqa: BLE001
             pass
@@ -3278,6 +3309,7 @@ async def wd_ack_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn.close()
     if not row or row["user_id"] != q.from_user.id:
         return await q.answer()
+    set_config(f"wdmsg:{wid}", "")
     try:
         await q.message.delete()
     except Exception:
@@ -3360,7 +3392,7 @@ async def wd_admin_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "asset": row["asset"],
                     "amount": row["crypto_amount"],
                     "spend_id": f"lev-wd-{wid}",
-                    "comment": f"Вывод Lev #{wid}",
+                    "comment": wd_payment_comment(wid),
                 },
             )
         except Exception as e:
@@ -6716,6 +6748,7 @@ async def post_init(application) -> None:
     """
     ensure_crypto_tables()
     ensure_crypto_watcher(application)
+    asyncio.create_task(wd_msg_cleanup_loop(application))
     # Описание бота («Что умеет этот бот?») — из BOT_DESCRIPTION.txt.
     # Заголовок «Что умеет этот бот?» Telegram добавляет сам, в тексте его быть не должно.
     try:
