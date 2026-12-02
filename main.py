@@ -1013,6 +1013,16 @@ async def cmd_addlev(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return await update.message.reply_text(
             "Использование:\n/addlev 1000 — себе\n/addlev 1000 123456789 — игроку по id\n/addlev -500 — списать"
         )
+    if target == u.id:
+        ensure_player(u)  # после очистки базы (деплой на Render) записи игрока может не быть
+    else:
+        conn = db()
+        exists = conn.execute("SELECT 1 FROM players WHERE user_id=?", (target,)).fetchone()
+        conn.close()
+        if not exists:
+            return await update.message.reply_text(
+                f"Игрок {target} не найден. Он должен хотя бы раз нажать /start в боте."
+            )
     if amount >= 0:
         add_lev(target, amount)
     elif not sub_lev_safe(target, -amount):
@@ -1049,11 +1059,48 @@ async def cmd_setsupport(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"✅ Кнопка «Поддержка» теперь ведёт сюда: {link}")
 
 
+ADMIN_GROUP_COMMANDS = {
+    "/addlev", "/setrate", "/rates", "/setfee", "/wlist", "/wapprove", "/wreject",
+    "/starslist", "/backup", "/setsupport", "/setwdchat", "/setadminchat",
+}
+
+
+def admin_chat_id() -> int:
+    """Отдельный чат для админ-команд (/setadminchat в группе или ADMIN_CHAT_ID на Render)."""
+    v = get_config("admin_chat_id") or os.getenv("ADMIN_CHAT_ID", "")
+    try:
+        return int(v) if v else 0
+    except ValueError:
+        return 0
+
+
+async def cmd_setadminchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/setadminchat — в группе: здесь можно писать админ-команды (/addlev, /setrate…)."""
+    u, chat = update.effective_user, update.effective_chat
+    if not u or not is_admin(u.id):
+        return await update.message.reply_text(
+            f"⛔ Команда только для админа бота.\nТвой id: {u.id if u else '—'}"
+        )
+    set_config("admin_chat_id", str(chat.id))
+    await update.message.reply_text(
+        "✅ Этот чат подключён для админ-команд.\n"
+        "Здесь работают: " + ", ".join(sorted(ADMIN_GROUP_COMMANDS)) + "\n"
+        f"ID чата (для ADMIN_CHAT_ID на Render): <code>{chat.id}</code>",
+        parse_mode=ParseMode.HTML,
+    )
+
+
 async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """В группах (чат заявок) бот молчит: работает только /setwdchat и кнопки заявок."""
+    """В группах бот молчит. Исключения: /setwdchat, /setadminchat и админ-команды
+    в чате админ-команд (только от админа)."""
     msg = update.effective_message
     text = (msg.text or "") if msg else ""
-    if text.split("@")[0].split(" ")[0] == "/setwdchat":
+    cmd = text.split("@")[0].split(" ")[0].lower()
+    if cmd in ("/setwdchat", "/setadminchat"):
+        return
+    u = update.effective_user
+    if (cmd in ADMIN_GROUP_COMMANDS and u and is_admin(u.id)
+            and admin_chat_id() and update.effective_chat.id == admin_chat_id()):
         return
     raise ApplicationHandlerStop
 
@@ -6848,6 +6895,7 @@ def build_app():
     app.add_handler(CommandHandler("setwdchat", cmd_setwdchat))
     app.add_handler(CommandHandler("setsupport", cmd_setsupport))
     app.add_handler(CommandHandler("addlev", cmd_addlev))
+    app.add_handler(CommandHandler("setadminchat", cmd_setadminchat))
     app.add_handler(CommandHandler("backup", cmd_backup))
     app.add_handler(CallbackQueryHandler(invoice_cancel_btn, pattern=r"^invoice_cancel$"))
     app.add_handler(CallbackQueryHandler(topup_star_amount_btn, pattern=r"^topup_star:\d+$"))
