@@ -1099,6 +1099,10 @@ async def private_command_gate(update: Update, context: ContextTypes.DEFAULT_TYP
     msg = update.effective_message
     cmd = ((msg.text or "") if msg else "").split("@")[0].split(" ")[0].lower()
     if cmd == "/start":
+        try:
+            await drop_wd_paid_msgs(context.bot, update.effective_user.id)
+        except Exception:  # noqa: BLE001
+            pass
         return
     try:
         await msg.delete()
@@ -3002,6 +3006,11 @@ async def clear_pending_input(update: Update, context: ContextTypes.DEFAULT_TYPE
     """
     q = update.callback_query
     data = (q.data or "") if q else ""
+    if q and not data.startswith("wdack_"):
+        try:
+            await drop_wd_paid_msgs(context.bot, q.from_user.id)
+        except Exception:  # noqa: BLE001
+            pass
     if not data.startswith(("wd", "topup_star", "invoice_cancel")):
         context.user_data.pop("await_wd", None)
         context.user_data.pop("wd", None)
@@ -3319,6 +3328,22 @@ def _wd_support_btn(wid: int) -> InlineKeyboardButton:
     if MINIAPP_URL:
         return InlineKeyboardButton(label, web_app=WebAppInfo(url=f"{MINIAPP_URL}/go/support?wid={wid}"))
     return InlineKeyboardButton(label, callback_data=f"wdack_no:{wid}")
+
+
+async def drop_wd_paid_msgs(bot, uid: int) -> None:
+    """Игрок что-то нажал в боте — убираем висящие сообщения «Заявка выведена» (push он уже получил)."""
+    conn = db()
+    rows = conn.execute(
+        "SELECT key, value FROM config WHERE key LIKE 'wdmsg:%' AND value LIKE ?", (f"{uid}:%",)
+    ).fetchall()
+    conn.close()
+    for r in rows:
+        parts = (r["value"] or "").split(":")
+        set_config(r["key"], "")
+        try:
+            await bot.delete_message(int(parts[0]), int(parts[1]))
+        except Exception:  # noqa: BLE001
+            pass
 
 
 WD_MSG_TTL = 24 * 3600  # сообщение «Заявка выведена» само исчезает через сутки
