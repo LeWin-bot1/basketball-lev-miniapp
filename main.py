@@ -1130,9 +1130,20 @@ async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TY
     u = update.effective_user
     # если чат команд не задан (например, база очистилась при деплое) — админ может писать
     # команды в любой группе с ботом; если задан — только там
-    if (cmd in ADMIN_GROUP_COMMANDS and u and is_admin(u.id)
-            and (not admin_chat_id() or update.effective_chat.id == admin_chat_id())):
-        return
+    if cmd in ADMIN_GROUP_COMMANDS and u and is_admin(u.id):
+        if not admin_chat_id() or update.effective_chat.id == admin_chat_id():
+            return
+        # админ пишет команду не в том чате — подскажем, а не молчим
+        try:
+            await msg.reply_text(
+                "⚠️ Этот чат не подключён для админ-команд.\n"
+                f"ID этого чата: <code>{update.effective_chat.id}</code>\n"
+                f"Сейчас подключён: <code>{admin_chat_id()}</code>\n"
+                "Напиши здесь /setadminchat или поправь ADMIN_CHAT_ID на Render.",
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:  # noqa: BLE001
+            pass
     raise ApplicationHandlerStop
 
 
@@ -3346,6 +3357,21 @@ async def drop_wd_paid_msgs(bot, uid: int) -> None:
             await bot.delete_message(int(parts[0]), int(parts[1]))
         except Exception:  # noqa: BLE001
             pass
+
+
+async def keep_awake_loop() -> None:
+    """Бесплатный Render усыпляет сервис без входящих запросов (~15 мин), и бот перестаёт
+    отвечать. Раз в 10 минут стучимся к себе по внешнему адресу, чтобы не засыпал."""
+    base = (os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
+    if not base:
+        return
+    while True:
+        await asyncio.sleep(600)
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                await client.get(f"{base}/api/health")
+        except Exception as e:  # noqa: BLE001
+            logging.warning("keep-awake ping failed: %s", e)
 
 
 WD_MSG_TTL = 24 * 3600  # сообщение «Заявка выведена» само исчезает через сутки
@@ -6854,6 +6880,7 @@ async def post_init(application) -> None:
     except Exception as e:  # noqa: BLE001
         logging.warning("set_my_commands failed: %s", e)
     asyncio.create_task(wd_msg_cleanup_loop(application))
+    asyncio.create_task(keep_awake_loop())
     # Описание бота («Что умеет этот бот?») — из BOT_DESCRIPTION.txt.
     # Заголовок «Что умеет этот бот?» Telegram добавляет сам, в тексте его быть не должно.
     try:
