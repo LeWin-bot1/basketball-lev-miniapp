@@ -30,6 +30,8 @@ async def lifespan(_app):
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s | %(message)s",
     )
+    # httpx пишет в лог URL запросов к Telegram, а в нём — токен бота. Не логируем.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     init_db()
 
     bot = build_app()

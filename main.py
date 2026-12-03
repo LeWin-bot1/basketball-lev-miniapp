@@ -7071,6 +7071,7 @@ def main():
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s | %(message)s",
     )
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # не светим токен бота в логах
     logging.info("Starting Basketball Lev bot...")
     init_db()
     app = build_app()
