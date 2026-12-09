@@ -1085,6 +1085,7 @@ async def cmd_setsupport(update: Update, context: ContextTypes.DEFAULT_TYPE):
 ADMIN_GROUP_COMMANDS = {
     "/addlev", "/setrate", "/rates", "/setfee", "/wlist", "/wapprove", "/wreject",
     "/starslist", "/backup", "/setsupport", "/setwdchat", "/setadminchat", "/kassa",
+    "/wdone", "/wcancel",
 }
 
 
@@ -1095,6 +1096,71 @@ def admin_chat_id() -> int:
         return int(v) if v else 0
     except ValueError:
         return 0
+
+
+WD_OPEN_STATUSES = ("pending", "processing", "disputed", "paid")
+
+
+async def cmd_wdone(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/wdone <id> — заявка выплачена: статус «выполнена», Lev остаются списанными."""
+    if not is_admin(update.effective_user.id):
+        return
+    try:
+        wid = int(context.args[0])
+    except (IndexError, ValueError):
+        return await update.message.reply_text("Пример: /wdone 12 — отметить заявку #12 выплаченной")
+    conn = db()
+    row = conn.execute("SELECT * FROM withdraw_requests WHERE id=?", (wid,)).fetchone()
+    conn.close()
+    if not row:
+        return await update.message.reply_text(f"Заявка #{wid} не найдена.")
+    if row["status"] == "rejected":
+        return await update.message.reply_text(
+            f"Заявка #{wid} уже отменена, Lev возвращены игроку. Если всё же выплатил — спиши Lev: "
+            f"/addlev -{row['lev']} {row['user_id']}"
+        )
+    _wd_set_status(wid, "paid", tx=row["tx_id"] or "manual", from_statuses=WD_OPEN_STATUSES)
+    try:
+        await context.bot.send_message(
+            row["user_id"],
+            f"✅ Заявка #{wid} выполнена: {row['crypto_amount']} {row['asset']}. Спасибо, что играешь в LEWIN!",
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    await update.message.reply_text(
+        f"✅ Заявка #{wid} — выполнена. Lev ({row['lev']}) остаются списанными, игрок уведомлён."
+    )
+
+
+async def cmd_wcancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/wcancel <id> [причина] — отменить заявку и вернуть Lev игроку."""
+    if not is_admin(update.effective_user.id):
+        return
+    try:
+        wid = int(context.args[0])
+    except (IndexError, ValueError):
+        return await update.message.reply_text("Пример: /wcancel 12 — отменить заявку #12 и вернуть Lev")
+    reason = " ".join(context.args[1:])[:200] or "Отменено поддержкой"
+    conn = db()
+    row = conn.execute("SELECT * FROM withdraw_requests WHERE id=?", (wid,)).fetchone()
+    conn.close()
+    if not row:
+        return await update.message.reply_text(f"Заявка #{wid} не найдена.")
+    if row["status"] == "rejected":
+        return await update.message.reply_text(f"Заявка #{wid} уже отменена, Lev уже возвращены.")
+    if not _wd_set_status(wid, "rejected", reason=reason, refund_to=(row["user_id"], row["lev"]),
+                          from_statuses=WD_OPEN_STATUSES):
+        return await update.message.reply_text("Не удалось изменить статус, попробуй ещё раз.")
+    try:
+        await context.bot.send_message(
+            row["user_id"],
+            f"↩️ Заявка #{wid} отменена. {row['lev']} Lev возвращены на баланс.",
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    await update.message.reply_text(
+        f"❌ Заявка #{wid} отменена. {row['lev']} Lev возвращены игроку. Баланс игрока: {get_lev(row['user_id'])} Lev"
+    )
 
 
 async def cmd_kassa(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1274,6 +1340,7 @@ def withdraw_status_ru(code: str) -> str:
         "processing": "отправляется",
         "paid": "выполнена",
         "rejected": "отклонена",
+        "disputed": "на проверке (игрок: не пришло)",
     }.get(code, code)
 
 
@@ -3542,6 +3609,18 @@ async def wd_msg_cleanup_loop(application) -> None:
         await asyncio.sleep(600)
 
 
+def _wd_dispute_text(uid: int, wid: int, row) -> str:
+    return (
+        f"⚠️ Игрок {display_name(uid)} (id={uid}) сообщил: вывод #{wid} НЕ пришёл.\n"
+        f"Сумма: {row['crypto_amount'] or ''} {row['asset'] or ''} ({row['lev']} Lev)\n"
+        f"Куда: {row['external_address'] or '@CryptoBot'}\n"
+        "Статус: на проверке. Игрок перешёл в поддержку.\n\n"
+        "Когда разберётесь — в «Lewin bot команды»:\n"
+        f"✅ /wdone {wid} — выплачено (Lev остаются списанными)\n"
+        f"❌ /wcancel {wid} — отмена, Lev вернутся игроку"
+    )
+
+
 async def wd_support_redirect(uid: int, wid: int) -> str:
     """Игрок нажал «Не пришло»: убираем сообщение о выплате, сообщаем админу, отдаём ссылку поддержки."""
     conn = db()
@@ -3557,12 +3636,8 @@ async def wd_support_redirect(uid: int, wid: int) -> str:
         except Exception:  # noqa: BLE001
             pass
         set_config(f"wdmsg:{wid}", "")
-        await send_wd_notice(
-            APP.bot,
-            f"⚠️ Игрок {display_name(uid)} (id={uid}) сообщил: вывод #{wid} НЕ пришёл.\n"
-            f"Сумма: {row['crypto_amount'] or ''} {row['asset'] or ''} ({row['lev']} Lev)\n"
-            f"Куда: {row['external_address'] or '@CryptoBot'}",
-        )
+        _wd_set_status(wid, "disputed", from_statuses=("paid",))
+        await send_wd_notice(APP.bot, _wd_dispute_text(uid, wid, row))
     return support_link()
 
 
@@ -3589,13 +3664,8 @@ async def wd_ack_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await q.answer()
     # админу — пометка в чат заявок, чтобы проверить перевод
-    await send_wd_notice(
-        context.bot,
-        f"⚠️ Игрок {display_name(row['user_id'])} (id={row['user_id']}) сообщил: "
-        f"вывод #{wid} НЕ пришёл.\n"
-        f"Сумма: {row['crypto_amount'] or ''} {row['asset'] or ''} ({row['lev']} Lev)\n"
-        f"Куда: {row['external_address'] or '@CryptoBot'}",
-    )
+    _wd_set_status(wid, "disputed", from_statuses=("paid",))
+    await send_wd_notice(context.bot, _wd_dispute_text(row["user_id"], wid, row))
     msg = await context.bot.send_message(
         q.from_user.id,
         f"🛟 <b>Поддержка</b>\n\nНажми кнопку ниже и напиши в чат поддержки номер заявки <b>#{wid}</b> — "
@@ -7193,6 +7263,8 @@ def build_app():
     app.add_handler(CommandHandler("addlev", cmd_addlev))
     app.add_handler(CommandHandler("setadminchat", cmd_setadminchat))
     app.add_handler(CommandHandler("kassa", cmd_kassa))
+    app.add_handler(CommandHandler("wdone", cmd_wdone))
+    app.add_handler(CommandHandler("wcancel", cmd_wcancel))
     app.add_handler(CommandHandler("backup", cmd_backup))
     app.add_handler(CallbackQueryHandler(invoice_cancel_btn, pattern=r"^invoice_cancel$"))
     app.add_handler(CallbackQueryHandler(topup_star_amount_btn, pattern=r"^topup_star:\d+$"))

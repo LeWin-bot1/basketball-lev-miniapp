@@ -41,6 +41,7 @@ function withdrawalStatus(w: Withdrawal) {
   if (w.status === 'processing') return <Chip tone="info">Отправляется</Chip>;
   if (w.status === 'pending') return <Chip tone="wait">Ожидает{w.queue_position ? ` · №${w.queue_position} в очереди` : ''}</Chip>;
   if (w.status === 'rejected') return <Chip tone="bad">Отклонено</Chip>;
+  if (w.status === 'disputed') return <Chip tone="info">На проверке</Chip>;
   return <Chip tone="muted">{w.status}</Chip>;
 }
 
