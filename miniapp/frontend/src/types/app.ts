@@ -126,6 +126,6 @@ export interface WithdrawResult {
   method: WithdrawMethod;
   destination: string;
   queue_position: number;
-  status?: string; // 'paid' — выплачено сразу (@CryptoBot)
+  status?: string; // 'paid' — выплачено сразу (@CryptoBot), 'delayed' — касса пуста, ждёт админа
   balance: number;
 }

@@ -211,6 +211,14 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
             <div className="mt-3"><Chip tone="ok">✅ Выплачено</Chip></div>
             <p className="mt-3 text-xs text-ink-400">GRAM уже в @CryptoBot — проверь кошелёк.</p>
           </>
+        ) : done.status === 'delayed' ? (
+          <>
+            <div className="mt-3"><Chip tone="wait">🛠 Технические работы</Chip></div>
+            <p className="mt-3 text-xs text-ink-300">
+              Извините, у нас технические работы. Выплата придёт чуть позже — Lev уже зарезервированы,
+              бот пришлёт уведомление, как только GRAM будут отправлены.
+            </p>
+          </>
         ) : (
           <>
             <div className="mt-3"><Chip tone="wait">⏳ Место в очереди: {done.queue_position}</Chip></div>

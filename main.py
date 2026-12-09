@@ -2765,6 +2765,7 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
             except Exception:
                 pass
         else:
+            status = "delayed"
             try:
                 await send_wd_notice(
                     APP.bot,
@@ -2774,6 +2775,7 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
                 )
             except Exception:
                 pass
+            await alert_admin_low_kassa(APP.bot, wid, row, err)
     elif wd_chat_id() and APP is not None:
         try:
             await send_wd_notice(APP.bot, _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, method))
@@ -3675,6 +3677,35 @@ async def wd_admin_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text(_wd_admin_text(row))
     except Exception:
         pass
+
+
+async def alert_admin_low_kassa(bot, wid: int, row, err: str) -> None:
+    """Автовыплата не прошла — срочное сообщение админу в чат команд."""
+    try:
+        need = float(row["crypto_amount"] or 0)
+    except (TypeError, ValueError):
+        need = 0
+    top = max(5, int(need) + 2)
+    text = (
+        "‼️‼️‼️ СРОЧНО: ПОПОЛНИ КАССУ ‼️‼️‼️\n\n"
+        f"Не прошла выплата #{wid}: {row['crypto_amount']} {row['asset']} "
+        f"игроку {display_name(row['user_id'])}.\n"
+        f"Причина: {err}\n\n"
+        f"1️⃣ Пополни кассу: /kassa {top}\n"
+        "2️⃣ В «LEWIN выводы» нажми «Отправить через CryptoBot» в этой заявке.\n\n"
+        "Игроку показано: «Извините, у нас технические работы»."
+    )
+    chat = admin_chat_id() or ADMIN_ID
+    if not chat:
+        return
+    try:
+        await bot.send_message(chat, text)
+    except Exception:  # noqa: BLE001
+        if ADMIN_ID and chat != ADMIN_ID:
+            try:
+                await bot.send_message(ADMIN_ID, text)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 async def cryptobot_payout(bot, wid: int, row) -> Optional[str]:
