@@ -197,10 +197,14 @@ async def sweep_old_messages(bot, chat_id: int, before_id: int, depth: int = 60,
             pass
 
 
+BLANK_TEXT = "\u3164"  # Hangul Filler — выглядит как пустое сообщение
+
+
 async def retire_message(bot, chat_id: int, mid: int) -> None:
     """
     Убрать старое меню. Telegram даёт боту удалять сообщения только 48 часов,
-    поэтому если удалить нельзя — убираем кнопки и заменяем текст коротким «⬇️».
+    поэтому если удалить нельзя — убираем кнопки и делаем сообщение пустым
+    (невидимый символ «ㅤ»: пустой текст Telegram не принимает).
     """
     try:
         await bot.delete_message(chat_id, mid)
@@ -208,7 +212,7 @@ async def retire_message(bot, chat_id: int, mid: int) -> None:
     except Exception:
         pass
     try:
-        await bot.edit_message_text(chat_id=chat_id, message_id=mid, text="⬇️")
+        await bot.edit_message_text(chat_id=chat_id, message_id=mid, text=BLANK_TEXT)
         return
     except Exception:
         pass
