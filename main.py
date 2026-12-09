@@ -3109,8 +3109,7 @@ async def successful_payment(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await drop_last_menu(context.bot, chat_id)
         msg = await context.bot.send_message(
             chat_id,
-            f"🎉 Спасибо за покупку!\n+{lev_amt} Lev ({stars} ⭐). Баланс: {get_lev(u.id)} Lev.\n\n"
-            "Перезагрузите Mini App, чтобы обновить баланс.",
+            "Спасибо за покупку\nПерезагрузите Mini App, чтобы обновить баланс",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OK", callback_data="pay_ok")]]),
         )
         set_last_menu(chat_id, msg.message_id)
