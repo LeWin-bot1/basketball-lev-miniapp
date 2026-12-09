@@ -846,7 +846,7 @@ def is_crypto_requisites(text: Optional[str]) -> bool:
 # method:  "ton" | "trc20" | "cryptobot" (cryptobot — только для вывода)
 WALLET_METHODS = {
     "deposit": (),                     # пополнение — только звёздами, кошельки не нужны
-    "withdraw": ("stars", "ton", "cryptobot"),  # stars — @username, куда покупать звёзды на Fragment
+    "withdraw": ("ton", "cryptobot"),  # вывод звёздами отключён (невыгодно: ⭐ дороже, чем приносят)
 }
 _TG_USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
 
@@ -1492,7 +1492,7 @@ WITHDRAW_MIN = 100          # Lev
 STARS_WITHDRAW_MIN = 1      # минимальное количество Stars для заявки
 
 WITHDRAW_NOTE = (
-    "Вывод — звёздами или в TON (GRAM). Реквизиты для TON:\n"
+    "Вывод — в TON (GRAM). Реквизиты для TON:\n"
     "1) Кошелёк в сети TON — адрес начинается с UQ или EQ\n"
     "2) Аккаунт @CryptoBot — выплата прямо на твой Telegram\n\n"
     "⚠️ Проверь адрес и сеть: перевод на неверный адрес вернуть нельзя."
@@ -1602,7 +1602,7 @@ async def cmd_rules(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Чтобы играть и выводить Lev, ОБЯЗАТЕЛЬНО укажи реквизиты для вывода "
         "(кошелёк TON (GRAM) или @CryptoBot) в разделе «🔐 Реквизиты».\n"
         "Без сохранённых реквизитов бот не допустит до игр с другими игроками.\n\n"
-        "💸 Пополнение Lev — только звёздами ⭐. Вывод — звёздами или в TON (GRAM).\n\n"
+        "💸 Пополнение Lev — звёздами ⭐. Вывод — в TON (GRAM).\n\n"
         "🎯 <b>Как идёт игра</b>\n"
         "• Игра идёт <b>на попадание</b>, очков нет.\n"
         "• Игроки бросают мяч 🏀 по очереди.\n"
@@ -1694,7 +1694,7 @@ async def rules_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Чтобы играть и выводить Lev, ОБЯЗАТЕЛЬНО укажи реквизиты для вывода "
         "(кошелёк TON (GRAM) или @CryptoBot) в разделе «🔐 Реквизиты».\n"
         "Без сохранённых реквизитов бот не допустит до игр с другими игроками.\n\n"
-        "💸 Пополнение Lev — только звёздами ⭐. Вывод — звёздами или в TON (GRAM).\n\n"
+        "💸 Пополнение Lev — звёздами ⭐. Вывод — в TON (GRAM).\n\n"
         "🎯 <b>Как идёт игра</b>\n"
         "• Игра идёт <b>на попадание</b>, очков нет.\n"
         "• Игроки бросают мяч 🏀 по очереди.\n"
@@ -1762,7 +1762,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "⚔️ Вызывай друзей или находи соперника за секунды\n"
             "💰 <b>Зарабатывай реальные деньги</b> в каждой дуэли\n"
             "🏆 Участвуй в турнирах и выигрывай <b>эксклюзивные призы</b>\n"
-            "💎 Выводи выигрыш в Telegram Stars ⭐ или в TON (GRAM)\n\n"
+            "💎 Выводи выигрыш в TON (GRAM)\n\n"
             "👇 <b>Жми «Старт» — первая дуэль уже ждёт!</b>"
         )
 
@@ -2141,12 +2141,12 @@ async def friend_stars_soon(update: Update, context: ContextTypes.DEFAULT_TYPE):
 #   покупка (пополнение): star, usdt, ton       — игрок платит 1 ед. и получает N Lev
 #   вывод:                star_out, usdt_out, ton_out — игрок отдаёт N Lev за 1 ед.
 # Меняются админом: /setrate usdt 100, /setrate usdt_out 110 и т.д.
-# 1 Lev ≈ 1 цент. Пополнение 1⭐ → 1.3 Lev (столько ты получаешь от Telegram),
-# вывод 1⭐ = 1.7 Lev (столько звезда стоит на Fragment), 1 TON ≈ цена TON × 100 + ~4%.
+# За 1⭐ игрока приходит ≈0.0098 GRAM ≈ 0.65 ₽ → 1⭐ = 1 Lev (1 Lev ≈ 0.65 ₽).
+# Вывод: 1 GRAM ≈ 66 ₽ → безубыток 101.5 Lev, ставим 105 (+3%). Вывод звёздами отключён.
 # Пополнение — только звёздами (правила Telegram); usdt/ton/usdt_out оставлены для старых данных.
 DEFAULT_RATES = {
-    "star": 1.3, "usdt": 100.0, "ton": 100.0,
-    "star_out": 1.7, "usdt_out": 104.0, "ton_out": 107.0,
+    "star": 1.0, "usdt": 100.0, "ton": 100.0,
+    "star_out": 2.1, "usdt_out": 104.0, "ton_out": 105.0,
 }
 RATE_LABELS = {
     "star": "1 ⭐", "usdt": "1 USDT", "ton": "1 TON",
@@ -2190,10 +2190,7 @@ def rates_text(kind: str = "in") -> str:
         return "1 ⭐" if k == "star" else f"1 {k.upper()}"
 
     buy = f"• 1 ⭐ → {get_rate('star'):g} Lev"
-    sell = (
-        f"• {get_rate('star_out'):g} Lev → 1 ⭐\n"
-        f"• {get_rate('ton_out'):g} Lev → 1 TON (GRAM)"
-    )
+    sell = f"• {get_rate('ton_out'):g} Lev → 1 TON (GRAM)"
     if kind == "in":
         return buy
     if kind == "out":
@@ -2657,7 +2654,7 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
     u — объект с полями id и username. Для звёзд: stars — сколько ⭐, address — @username.
     """
     if method == "stars":
-        return await _create_stars_withdrawal(u, stars, address)
+        raise ValueError("Вывод звёздами отключён. Выведи Lev в TON (GRAM).")
     if method not in WD_METHODS:
         raise ValueError("Неизвестный способ вывода")
     if method == "cryptobot":
@@ -3047,7 +3044,6 @@ def withdraw_menu_kb() -> InlineKeyboardMarkup:
     else:
         # без Mini App (например, запуск на Mac без MINIAPP_URL) — крипта прямо в чате
         rows = [[InlineKeyboardButton(lbl, callback_data=f"wd:{m}")] for m, lbl in WD_METHODS.items()]
-    rows.append([InlineKeyboardButton("⭐ Звёздами", callback_data="wd_stars")])
     rows.append([history_btn("withdrawals")])
     rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="menu")])
     return InlineKeyboardMarkup(rows)
@@ -3066,7 +3062,7 @@ async def withdraw_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"Курс вывода:\n{rates_text('out')}\n"
         f"Минимум в TON: {WITHDRAW_MIN} Lev"
         + (f" · комиссия {fee:g}%" if fee else "")
-        + "\n\nВыбери способ:\n💎 TON (GRAM)\n⭐ Звёздами"
+        + "\n\nВывод — в TON (GRAM): в @CryptoBot или на свой кошелёк."
     )
     await delete_and_send_new(q, text, reply_markup=withdraw_menu_kb(), parse_mode=ParseMode.HTML)
 
@@ -3643,6 +3639,11 @@ async def cmd_backup(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ---------- ВЫВОД ЗВЁЗДАМИ (в чате, выплата админом через Fragment) ----------
 async def wd_stars_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # вывод звёздами отключён — старые кнопки ведут в меню вывода (TON)
+    return await withdraw_menu(update, context)
+
+
+async def _wd_stars_btn_disabled(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
     u = q.from_user
@@ -3715,6 +3716,10 @@ async def _wd_stars_confirm(send, context, uid: int, stars: int):
 
 
 async def wd_stars_n_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    return await withdraw_menu(update, context)
+
+
+async def _wd_stars_n_btn_disabled(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
     stars = int(q.data.split(":")[1])

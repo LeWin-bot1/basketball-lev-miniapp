@@ -165,7 +165,7 @@ export default function WalletPage() {
             <ArrowUpRight size={16} /> Вывести
           </button>
         </div>
-        <p className="mt-2 text-center text-[11px] text-ink-400">Пополнение — звёздами. Вывод в TON — во вкладке «Пополнение / вывод», звёздами — в чате с ботом.</p>
+        <p className="mt-2 text-center text-[11px] text-ink-400">Пополнение — звёздами. Вывод — в TON (GRAM) во вкладке «Пополнение / вывод».</p>
       </div>
 
       {/* Вкладки */}
@@ -198,7 +198,7 @@ export default function WalletPage() {
             {w.withdrawals.map((x) => <WithdrawalRow key={x.id} w={x} />)}
           </div>
         ) : (
-          <Empty emoji="🏦" text="Выводов пока нет. Вывести Lev можно звёздами или в TON (GRAM)." />
+          <Empty emoji="🏦" text="Выводов пока нет. Вывести Lev можно в TON (GRAM)." />
         ))}
 
       <button

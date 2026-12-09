@@ -675,7 +675,7 @@ import re as _re
 
 # Пополнение — только звёздами, поэтому кошельков для пополнения нет.
 # Крипта в ботах — только сеть TON (GRAM): TRC20 больше не принимаем.
-WALLET_METHODS = {"deposit": (), "withdraw": ("stars", "ton", "cryptobot")}
+WALLET_METHODS = {"deposit": (), "withdraw": ("ton", "cryptobot")}
 _TG_USERNAME = _re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
 
 

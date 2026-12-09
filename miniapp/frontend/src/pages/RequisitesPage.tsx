@@ -34,7 +34,7 @@ const META: Record<'stars' | 'ton' | 'cryptobot', { icon: string; title: string;
   },
 };
 
-const ORDER: ('stars' | 'ton' | 'cryptobot')[] = ['stars', 'ton', 'cryptobot'];
+const ORDER: ('ton' | 'cryptobot')[] = ['ton', 'cryptobot'];
 
 function isValid(method: RequisiteMethod, v: string) {
   return method === 'stars' ? TG_USERNAME.test(v) : TON.test(v);
@@ -209,7 +209,7 @@ export default function RequisitesPage() {
       <PageTitle icon={<KeyRound size={22} />} title="Реквизиты" />
 
       <p className="mb-4 px-1 text-xs leading-relaxed text-ink-400">
-        Куда отправлять выигрыш: звёзды — на аккаунт Telegram, TON (GRAM) — на кошелёк или в @CryptoBot. При выводе бот сразу возьмёт данные отсюда.
+        Куда отправлять выигрыш в TON (GRAM): на кошелёк или в @CryptoBot. При выводе бот сразу возьмёт данные отсюда.
       </p>
 
       <div className="space-y-3">

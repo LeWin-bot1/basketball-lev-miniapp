@@ -18,8 +18,8 @@ const mockConfig: CryptoConfig = {
   network: 'testnet',
   balance: 955,
   rates: {},
-  rates_out: { TON: 107 },
-  stars: { in: 1.3, out: 1.7, presets: [25, 50, 100, 500], max: 10000, out_min: 50 },
+  rates_out: { TON: 105 },
+  stars: { in: 1, out: 2.1, presets: [25, 50, 100, 500], max: 10000, out_min: 50 },
   withdraw: { min_lev: 100, fee_pct: 0, decimals: { TON: 3 }, saved: { stars: '@Nikita_Kovalevsk', ton: null, cryptobot: null } },
 };
 
@@ -138,7 +138,6 @@ function Deposit({ cfg, onPaid }: { cfg: CryptoConfig; onPaid: () => void }) {
 const TG_USERNAME = /^(?:https?:\/\/)?(?:t\.me\/)?@?[A-Za-z][A-Za-z0-9_]{3,31}\/?$/;
 
 const METHODS: { id: WithdrawMethod; icon: string; title: string; sub: string }[] = [
-  { id: 'stars', icon: '⭐', title: 'Звёздами', sub: 'на любой аккаунт Telegram по @username' },
   { id: 'cryptobot', icon: '🤖', title: 'В @CryptoBot', sub: 'TON (GRAM) на твой Telegram · без комиссии сети' },
   { id: 'ton', icon: '💎', title: 'На свой TON-кошелёк', sub: 'Tonkeeper, Telegram Wallet и др.' },
 ];
@@ -146,7 +145,7 @@ const METHODS: { id: WithdrawMethod; icon: string; title: string; sub: string }[
 function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number) => void }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [method, setMethod] = useState<WithdrawMethod>(params.get('m') === 'ton' ? 'cryptobot' : 'stars');
+  const [method, setMethod] = useState<WithdrawMethod>(params.get('m') === 'own' ? 'ton' : 'cryptobot');
   const [address, setAddress] = useState(cfg.withdraw.saved.ton || '');
   const [starsAcc, setStarsAcc] = useState(cfg.withdraw.saved.stars || '');
   const [starsN, setStarsN] = useState('');
@@ -390,7 +389,7 @@ export default function CryptoPage() {
         <div className="tabular grid grid-cols-3 px-4 py-2 text-sm">
           <span className="text-ink-300">⭐ 1 Star</span>
           <span className="text-center font-semibold text-emerald-300">+{data.stars?.in ?? '—'} Lev</span>
-          <span className="text-right font-semibold text-rose-300">−{data.stars?.out ?? '—'} Lev</span>
+          <span className="text-right text-ink-600">—</span>
         </div>
         <div className="tabular grid grid-cols-3 px-4 py-2 text-sm">
           <span className="text-ink-300">💎 1 TON</span>
@@ -398,7 +397,7 @@ export default function CryptoPage() {
           <span className="text-right font-semibold text-rose-300">−{data.rates_out?.TON ?? '—'} Lev</span>
         </div>
         <p className="border-t border-white/[0.06] px-4 py-2 text-[11px] text-ink-400">
-          Покупка Lev — только за звёзды. Вывод — звёздами или в TON (GRAM).
+          Покупка Lev — за звёзды. Вывод — в TON (GRAM).
         </p>
       </div>
 
@@ -414,7 +413,7 @@ export default function CryptoPage() {
 
       <p className="mt-5 px-1 text-center text-[11px] text-ink-400">
         <ArrowDownLeft size={11} className="mr-1 inline" />
-        Вывести можно и в чате с ботом: «Вывести» → «⭐ Звёздами» или «💎 TON».
+        Вывод — в TON (GRAM): в @CryptoBot или на свой кошелёк.
       </p>
     </div>
   );
