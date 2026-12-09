@@ -167,7 +167,7 @@ export const cryptoApi = {
   depositStatus: (id: number) => fetchApi<CryptoInvoice>(`/crypto/deposit/${id}`),
   starsInvoice: (stars: number) =>
     fetchApi<StarsInvoice>('/stars/invoice', { method: 'POST', body: JSON.stringify({ stars }) }),
-  withdraw: (body: { method: WithdrawMethod; lev: number; asset?: CryptoAsset; address?: string }) =>
+  withdraw: (body: { method: WithdrawMethod; lev: number; asset?: CryptoAsset; address?: string; stars?: number }) =>
     fetchApi<WithdrawResult>('/crypto/withdraw', { method: 'POST', body: JSON.stringify(body) }),
 };
 

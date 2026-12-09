@@ -20,7 +20,7 @@ const mockConfig: CryptoConfig = {
   rates: {},
   rates_out: { TON: 107 },
   stars: { in: 1.3, out: 1.7, presets: [25, 50, 100, 500], max: 10000, out_min: 50 },
-  withdraw: { min_lev: 100, fee_pct: 0, decimals: { TON: 3 }, saved: { ton: null, cryptobot: null } },
+  withdraw: { min_lev: 100, fee_pct: 0, decimals: { TON: 3 }, saved: { stars: '@Nikita_Kovalevsk', ton: null, cryptobot: null } },
 };
 
 const TON = /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$|^-?\d+:[0-9a-fA-F]{64}$/;
@@ -133,17 +133,23 @@ function Deposit({ cfg, onPaid }: { cfg: CryptoConfig; onPaid: () => void }) {
   );
 }
 
-/* ---------------- Вывод в TON (GRAM) ---------------- */
+/* ---------------- Вывод: звёзды или TON (GRAM) ---------------- */
+
+const TG_USERNAME = /^(?:https?:\/\/)?(?:t\.me\/)?@?[A-Za-z][A-Za-z0-9_]{3,31}\/?$/;
 
 const METHODS: { id: WithdrawMethod; icon: string; title: string; sub: string }[] = [
+  { id: 'stars', icon: '⭐', title: 'Звёздами', sub: 'на любой аккаунт Telegram по @username' },
   { id: 'cryptobot', icon: '🤖', title: 'В @CryptoBot', sub: 'TON (GRAM) на твой Telegram · без комиссии сети' },
   { id: 'ton', icon: '💎', title: 'На свой TON-кошелёк', sub: 'Tonkeeper, Telegram Wallet и др.' },
 ];
 
 function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number) => void }) {
   const navigate = useNavigate();
-  const [method, setMethod] = useState<WithdrawMethod>('cryptobot');
+  const [params] = useSearchParams();
+  const [method, setMethod] = useState<WithdrawMethod>(params.get('m') === 'ton' ? 'cryptobot' : 'stars');
   const [address, setAddress] = useState(cfg.withdraw.saved.ton || '');
+  const [starsAcc, setStarsAcc] = useState(cfg.withdraw.saved.stars || '');
+  const [starsN, setStarsN] = useState('');
   const [lev, setLev] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,13 +164,28 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
     lev === '' ? null : levNum < cfg.withdraw.min_lev ? `Минимум ${cfg.withdraw.min_lev} Lev` : levNum > cfg.balance ? 'Больше, чем на балансе' : null;
   const cbOff = method === 'cryptobot' && !cfg.enabled;
 
+  // звёзды
+  const isStars = method === 'stars';
+  const starRate = cfg.stars?.out ?? 1.7;
+  const starMin = cfg.stars?.out_min ?? 50;
+  const starsNum = parseInt(starsN || '0', 10) || 0;
+  const starsCost = Math.ceil(starsNum * starRate - 1e-9);
+  const starsMax = Math.floor(cfg.balance / starRate + 1e-9);
+  const accOk = TG_USERNAME.test(starsAcc.trim());
+  const starsErr =
+    starsN === '' ? null : starsNum < starMin ? `Минимум ${starMin} ⭐` : starsCost > cfg.balance ? 'Не хватает Lev на балансе' : null;
+
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      const res = import.meta.env.DEV
-        ? { id: 7, lev: levNum, asset: 'TON' as const, amount: out.toFixed(dec), method, destination: method === 'cryptobot' ? '@CryptoBot' : address, queue_position: 1, balance: cfg.balance - levNum }
-        : await api.crypto.withdraw({ method, lev: levNum, address: method === 'cryptobot' ? undefined : address.trim() });
+      const res = isStars
+        ? import.meta.env.DEV
+          ? { id: 8, lev: starsCost, asset: '⭐', amount: String(starsNum), method, destination: starsAcc, queue_position: 1, balance: cfg.balance - starsCost }
+          : await api.crypto.withdraw({ method: 'stars', lev: 0, stars: starsNum, address: starsAcc.trim() })
+        : import.meta.env.DEV
+          ? { id: 7, lev: levNum, asset: 'TON' as const, amount: out.toFixed(dec), method, destination: method === 'cryptobot' ? '@CryptoBot' : address, queue_position: 1, balance: cfg.balance - levNum }
+          : await api.crypto.withdraw({ method, lev: levNum, address: method === 'cryptobot' ? undefined : address.trim() });
       setDone(res);
       onBalance(res.balance);
       try { WebApp.HapticFeedback.notificationOccurred('success'); } catch { /* вне Telegram */ }
@@ -183,13 +204,13 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
         </div>
         <div className="mt-3 text-lg font-bold">Заявка #{done.id} создана</div>
         <div className="tabular mt-2 text-2xl font-extrabold">
-          {fmtLev(done.lev)} Lev → <span className="gold-text">{done.amount} TON</span>
+          {fmtLev(done.lev)} Lev → <span className="gold-text">{done.amount} {done.method === 'stars' ? '⭐' : 'TON'}</span>
         </div>
         <div className="mt-2 break-all text-xs text-ink-400">Куда: {done.destination}</div>
         <div className="mt-3"><Chip tone="wait">⏳ Место в очереди: {done.queue_position}</Chip></div>
         <p className="mt-3 text-xs text-ink-400">Бот пришлёт уведомление, когда выплата будет отправлена.</p>
         <button onClick={() => navigate('/wallet?tab=withdrawals')} className="btn-gold mt-4 w-full">Смотреть статус</button>
-        <button onClick={() => { setDone(null); setLev(''); }} className="btn-ghost mt-2 w-full">Новый вывод</button>
+        <button onClick={() => { setDone(null); setLev(''); setStarsN(''); }} className="btn-ghost mt-2 w-full">Новый вывод</button>
       </div>
     );
   }
@@ -198,7 +219,7 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
     <div className="space-y-3">
       <div className="card p-4">
         <div className="mb-2 flex items-center justify-between">
-          <div className="label">Куда вывести TON (GRAM)</div>
+          <div className="label">Куда вывести</div>
           <button onClick={() => { haptic(); navigate('/requisites?tab=withdraw'); }} className="text-xs font-semibold text-gold-400">
             🔐 Реквизиты →
           </button>
@@ -219,6 +240,24 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
             </button>
           ))}
         </div>
+
+        {isStars && (
+          <div className="mt-3">
+            <div className="mb-1 text-[11px] text-ink-400">
+              Аккаунт Telegram, на который придут звёзды
+              {cfg.withdraw.saved.stars && starsAcc === cfg.withdraw.saved.stars ? ' · из реквизитов' : ''}
+            </div>
+            <input
+              value={starsAcc}
+              onChange={(e) => setStarsAcc(e.target.value.replace(/\s/g, ''))}
+              spellCheck={false}
+              autoCapitalize="off"
+              placeholder="@username"
+              className={`w-full rounded-xl border bg-ink-950/70 px-3 py-2.5 font-mono text-[14px] outline-none placeholder:text-ink-600 focus:border-gold-500/60 ${starsAcc && !accOk ? 'border-rose-400/50' : 'border-white/10'}`}
+            />
+            {starsAcc && !accOk && <p className="mt-1 text-[11px] text-rose-300">Укажи username, например @username</p>}
+          </div>
+        )}
 
         {method === 'cryptobot' && (
           <p className="mt-3 text-[11px] text-gold-300">⚠️ Открой @CryptoBot и нажми «Старт», иначе перевод не дойдёт.</p>
@@ -244,6 +283,39 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
         )}
       </div>
 
+      {isStars ? (
+      <div className="card p-4">
+        <div className="flex items-center justify-between">
+          <div className="label">Сколько звёзд</div>
+          <button onClick={() => { haptic(); setStarsN(String(starsMax)); }} className="text-xs font-semibold text-gold-400">Максимум: {starsMax} ⭐</button>
+        </div>
+        <input
+          inputMode="numeric"
+          value={starsN}
+          onChange={(e) => setStarsN(e.target.value.replace(/\D/g, ''))}
+          placeholder={`от ${starMin}`}
+          className={`tabular mt-2 w-full rounded-xl border bg-ink-950/70 px-4 py-3 text-xl font-bold outline-none placeholder:text-ink-600 focus:border-gold-500/60 ${starsErr ? 'border-rose-400/50' : 'border-white/10'}`}
+        />
+        <div className="mt-2 flex flex-wrap gap-2">
+          {[50, 100, 250, 500].map((p) => (
+            <button key={p} onClick={() => { haptic(); setStarsN(String(p)); }} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-ink-300 active:bg-white/5">
+              {p} ⭐
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 flex items-center justify-between rounded-xl bg-ink-950/60 px-4 py-3">
+          <span className="text-sm text-ink-300">Спишется</span>
+          <span className="tabular text-lg font-extrabold"><span className="gold-text">{fmtLev(starsNum > 0 ? starsCost : 0)}</span> <span className="text-sm text-gold-400">Lev</span></span>
+        </div>
+        <div className="mt-2 text-[11px] text-ink-400">Курс вывода: {starRate} Lev → 1 ⭐ · минимум {starMin} ⭐</div>
+        {starsErr && <p className="mt-2 text-[11px] text-rose-300">{starsErr}</p>}
+        {error && <p className="mt-2 text-[11px] text-rose-300">{error}</p>}
+        <button disabled={busy || !starsNum || !!starsErr || !accOk} onClick={submit} className="btn-gold mt-4 w-full disabled:opacity-40">
+          <ArrowUpRight size={16} /> {busy ? 'Создаю заявку…' : `Вывести ${starsNum || ''} ⭐`.trim()}
+        </button>
+        <p className="mt-2 text-center text-[11px] text-ink-400">Lev спишутся сразу. Звёзды придут после обработки заявки. Если её отклонят — Lev вернутся.</p>
+      </div>
+      ) : (
       <div className="card p-4">
         <div className="flex items-center justify-between">
           <div className="label">Сумма в Lev</div>
@@ -271,6 +343,7 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
         </button>
         <p className="mt-2 text-center text-[11px] text-ink-400">Lev спишутся сразу. Если заявку отклонят — вернутся на баланс.</p>
       </div>
+      )}
     </div>
   );
 }
@@ -325,14 +398,14 @@ export default function CryptoPage() {
           <span className="text-right font-semibold text-rose-300">−{data.rates_out?.TON ?? '—'} Lev</span>
         </div>
         <p className="border-t border-white/[0.06] px-4 py-2 text-[11px] text-ink-400">
-          Покупка Lev — только за звёзды. Вывод — звёздами (в чате с ботом) или в TON (GRAM).
+          Покупка Lev — только за звёзды. Вывод — звёздами или в TON (GRAM).
         </p>
       </div>
 
       <div className="mb-4">
         <Segmented<Tab>
           value={tab}
-          options={[['deposit', 'Пополнить ⭐'], ['withdraw', 'Вывести 💎']]}
+          options={[['deposit', 'Пополнить ⭐'], ['withdraw', 'Вывести']]}
           onChange={(t) => setParams({ tab: t }, { replace: true })}
         />
       </div>
@@ -341,7 +414,7 @@ export default function CryptoPage() {
 
       <p className="mt-5 px-1 text-center text-[11px] text-ink-400">
         <ArrowDownLeft size={11} className="mr-1 inline" />
-        Вывести звёздами можно в чате с ботом: «Вывести» → «⭐ Звёздами».
+        Вывести можно и в чате с ботом: «Вывести» → «⭐ Звёздами» или «💎 TON».
       </p>
     </div>
   );

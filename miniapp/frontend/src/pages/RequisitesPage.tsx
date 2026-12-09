@@ -7,12 +7,19 @@ import { Chip, ErrorBox, Loader, PageTitle, haptic } from '../components/ui';
 
 const mockReq: Requisites = {
   deposit: {},
-  withdraw: { ton: null, cryptobot: 'tg_id 1350766902 (@Nikita_Kovalevsk)' },
+  withdraw: { stars: '@Nikita_Kovalevsk', ton: null, cryptobot: 'tg_id 1350766902 (@Nikita_Kovalevsk)' },
 };
 
 const TON = /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$|^-?\d+:[0-9a-fA-F]{64}$/;
+const TG_USERNAME = /^(?:https?:\/\/)?(?:t\.me\/)?@?[A-Za-z][A-Za-z0-9_]{3,31}\/?$/;
 
-const META: Record<'ton' | 'cryptobot', { icon: string; title: string; placeholder: string; hint: string }> = {
+const META: Record<'stars' | 'ton' | 'cryptobot', { icon: string; title: string; placeholder: string; hint: string }> = {
+  stars: {
+    icon: '⭐',
+    title: 'Звёзды · аккаунт Telegram',
+    placeholder: '@username',
+    hint: 'На этот аккаунт придут звёзды при выводе. Можно указать свой или любой другой @username.',
+  },
   ton: {
     icon: '💎',
     title: 'TON (GRAM) · свой кошелёк',
@@ -27,10 +34,10 @@ const META: Record<'ton' | 'cryptobot', { icon: string; title: string; placehold
   },
 };
 
-const ORDER: ('ton' | 'cryptobot')[] = ['ton', 'cryptobot'];
+const ORDER: ('stars' | 'ton' | 'cryptobot')[] = ['stars', 'ton', 'cryptobot'];
 
-function isValid(_method: RequisiteMethod, v: string) {
-  return TON.test(v);
+function isValid(method: RequisiteMethod, v: string) {
+  return method === 'stars' ? TG_USERNAME.test(v) : TON.test(v);
 }
 
 function AddressCard({
@@ -40,7 +47,7 @@ function AddressCard({
   onSaved,
 }: {
   purpose: RequisitePurpose;
-  method: 'ton';
+  method: 'ton' | 'stars';
   saved: string | null;
   onSaved: (r: Requisites) => void;
 }) {
@@ -89,7 +96,7 @@ function AddressCard({
         value={value}
         onChange={(e) => setValue(e.target.value.replace(/\s/g, ''))}
         placeholder={meta.placeholder}
-        rows={2}
+        rows={method === 'stars' ? 1 : 2}
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
@@ -97,7 +104,11 @@ function AddressCard({
           invalid ? 'border-rose-400/50' : 'border-white/10'
         }`}
       />
-      {invalid && <p className="mt-1 text-[11px] text-rose-300">Проверь адрес: формат не подходит для этой сети.</p>}
+      {invalid && (
+        <p className="mt-1 text-[11px] text-rose-300">
+          {method === 'stars' ? 'Укажи username, например @username (5–32 символа).' : 'Проверь адрес: формат не подходит для этой сети.'}
+        </p>
+      )}
       {error && <p className="mt-1 text-[11px] text-rose-300">{error}</p>}
 
       <div className="mt-3 flex gap-2">
@@ -198,7 +209,7 @@ export default function RequisitesPage() {
       <PageTitle icon={<KeyRound size={22} />} title="Реквизиты" />
 
       <p className="mb-4 px-1 text-xs leading-relaxed text-ink-400">
-        Куда отправлять выигрыш в TON (GRAM). При выводе бот сразу возьмёт адрес отсюда. Пополнение — только звёздами, кошельки для него не нужны.
+        Куда отправлять выигрыш: звёзды — на аккаунт Telegram, TON (GRAM) — на кошелёк или в @CryptoBot. При выводе бот сразу возьмёт данные отсюда.
       </p>
 
       <div className="space-y-3">

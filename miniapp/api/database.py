@@ -675,7 +675,18 @@ import re as _re
 
 # Пополнение — только звёздами, поэтому кошельков для пополнения нет.
 # Крипта в ботах — только сеть TON (GRAM): TRC20 больше не принимаем.
-WALLET_METHODS = {"deposit": (), "withdraw": ("ton", "cryptobot")}
+WALLET_METHODS = {"deposit": (), "withdraw": ("stars", "ton", "cryptobot")}
+_TG_USERNAME = _re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
+
+
+def norm_tg_username(value: str) -> Optional[str]:
+    """«@name», «name», «t.me/name» → «@name»; иначе None."""
+    v = (value or "").strip()
+    for pref in ("https://t.me/", "http://t.me/", "t.me/"):
+        if v.lower().startswith(pref):
+            v = v[len(pref):]
+    v = v.lstrip("@").strip("/")
+    return f"@{v}" if _TG_USERNAME.match(v) else None
 _PREFIX = {"ton": "TON", "trc20": "USDT-TRC20", "cryptobot": "CRYPTOBOT"}
 _TRC20 = _re.compile(r"^T[1-9A-HJ-NP-Za-km-z]{33}$")
 _TON_FRIENDLY = _re.compile(r"^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$")
@@ -688,6 +699,8 @@ def valid_wallet(method: str, value: str) -> bool:
         return bool(_TRC20.match(value))
     if method == "ton":
         return bool(_TON_FRIENDLY.match(value) or _TON_RAW.match(value))
+    if method == "stars":
+        return norm_tg_username(value) is not None
     return False
 
 

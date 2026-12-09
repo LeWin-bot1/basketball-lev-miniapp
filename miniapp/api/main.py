@@ -24,6 +24,7 @@ from .database import (
     get_all_wallets,
     save_wallet,
     valid_wallet,
+    norm_tg_username,
     get_config_value,
     get_deposits,
     get_lev_stats,
@@ -293,6 +294,15 @@ async def put_requisites_api(
             value = f"tg_id {uid} ({who})"
         else:
             value = None
+    elif method == "stars":
+        value = str(raw or "").strip() or None
+        if value:
+            value = norm_tg_username(value)
+            if not value:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Укажи username аккаунта Telegram, например @username (5–32 символа)",
+                )
     else:
         value = str(raw or "").strip() or None
         if value and not valid_wallet(method, value):
@@ -422,6 +432,7 @@ async def crypto_withdraw(body: dict = Body(...), user: TelegramInitData = Depen
             lev,
             asset=body.get("asset"),
             address=body.get("address"),
+            stars=body.get("stars"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

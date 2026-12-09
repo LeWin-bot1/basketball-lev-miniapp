@@ -2,14 +2,14 @@
 import type { MatchResult } from './index';
 
 /** Реквизиты игрока для вывода (пополнение — только звёздами, кошельки не нужны). */
-export interface WalletSet { ton?: string | null; trc20?: string | null; cryptobot?: string | null }
+export interface WalletSet { stars?: string | null; ton?: string | null; trc20?: string | null; cryptobot?: string | null }
 export interface Requisites {
   deposit: WalletSet;
   withdraw: WalletSet;
 }
 
 export type RequisitePurpose = 'deposit' | 'withdraw';
-export type RequisiteMethod = 'ton' | 'trc20' | 'cryptobot';
+export type RequisiteMethod = 'stars' | 'ton' | 'trc20' | 'cryptobot';
 
 export interface MeStats {
   matches: number;
@@ -84,7 +84,7 @@ export interface PublicProfile {
 
 // -------- Вкладка «Крипта» --------
 export type CryptoAsset = 'USDT' | 'TON';
-export type WithdrawMethod = 'cryptobot' | 'trc20' | 'ton';
+export type WithdrawMethod = 'cryptobot' | 'trc20' | 'ton' | 'stars';
 
 export interface CryptoConfig {
   enabled: boolean;                               // настроен ли CryptoBot (для вывода в TON)
@@ -121,7 +121,7 @@ export interface CryptoInvoice {
 export interface WithdrawResult {
   id: number;
   lev: number;
-  asset: CryptoAsset;
+  asset: CryptoAsset | string;
   amount: string;
   method: WithdrawMethod;
   destination: string;

@@ -846,8 +846,24 @@ def is_crypto_requisites(text: Optional[str]) -> bool:
 # method:  "ton" | "trc20" | "cryptobot" (cryptobot — только для вывода)
 WALLET_METHODS = {
     "deposit": (),                     # пополнение — только звёздами, кошельки не нужны
-    "withdraw": ("ton", "cryptobot"),
+    "withdraw": ("stars", "ton", "cryptobot"),  # stars — @username, куда покупать звёзды на Fragment
 }
+_TG_USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
+
+
+def norm_tg_username(value: Optional[str]) -> Optional[str]:
+    """«@name», «name», «t.me/name» → «@name»; иначе None."""
+    v = (value or "").strip()
+    for pref in ("https://t.me/", "http://t.me/", "t.me/"):
+        if v.lower().startswith(pref):
+            v = v[len(pref):]
+    v = v.lstrip("@").strip("/")
+    return f"@{v}" if _TG_USERNAME_RE.match(v) else None
+
+
+def stars_destination(uid: int, username: Optional[str]) -> Optional[str]:
+    """Куда выводить звёзды: аккаунт из реквизитов, иначе свой @username."""
+    return get_wallets(uid, "withdraw").get("stars") or (f"@{username}" if username else None)
 METHOD_PREFIX = {m: REQ_TYPES[m][1] for m in REQ_TYPES}  # ton -> "TON", trc20 -> "USDT-TRC20", ...
 
 
@@ -2635,11 +2651,13 @@ async def crypto_deposit_status(uid: int, inv_id: int) -> dict:
 
 
 async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] = None,
-                            address: Optional[str] = None) -> dict:
+                            address: Optional[str] = None, stars: Optional[int] = None) -> dict:
     """
     Создать заявку на вывод (используют и бот, и Mini App).
-    u — объект с полями id и username.
+    u — объект с полями id и username. Для звёзд: stars — сколько ⭐, address — @username.
     """
+    if method == "stars":
+        return await _create_stars_withdrawal(u, stars, address)
     if method not in WD_METHODS:
         raise ValueError("Неизвестный способ вывода")
     if method == "cryptobot":
@@ -2695,6 +2713,51 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
         "destination": "@CryptoBot" if method == "cryptobot" else dest,
         "queue_position": pos,
         "balance": get_lev(u.id),
+    }
+
+
+async def _create_stars_withdrawal(u, stars, address: Optional[str]) -> dict:
+    """Заявка на вывод звёздами (админ покупает их на Fragment на указанный @username)."""
+    try:
+        stars = int(stars)
+    except (TypeError, ValueError):
+        raise ValueError("Укажи количество звёзд числом")
+    if stars < STARS_WITHDRAW_FRAGMENT_MIN:
+        raise ValueError(f"Минимум {STARS_WITHDRAW_FRAGMENT_MIN} ⭐")
+    if address:
+        dest = norm_tg_username(address)
+        if not dest:
+            raise ValueError("Укажи username аккаунта Telegram, например @username")
+        set_wallet(u.id, "withdraw", "stars", dest)
+    else:
+        dest = stars_destination(u.id, getattr(u, "username", None))
+        if not dest:
+            raise ValueError("Укажи аккаунт для звёзд в «🔐 Реквизиты»")
+    lev_amt = int(stars * get_rate("star_out") + 0.999999)
+    if not sub_lev_safe(u.id, lev_amt):
+        raise ValueError(f"Недостаточно Lev: нужно {lev_amt}, на балансе {get_lev(u.id)}")
+    conn = db()
+    cur = conn.execute(
+        "INSERT INTO withdraw_requests(user_id,lev,external_address,status,method,asset,crypto_amount) "
+        "VALUES(?,?,?,'pending','stars','⭐',?)",
+        (u.id, lev_amt, dest, str(stars)),
+    )
+    wid = cur.lastrowid
+    conn.commit()
+    row = conn.execute("SELECT * FROM withdraw_requests WHERE id=?", (wid,)).fetchone()
+    pos = conn.execute(
+        "SELECT COUNT(*) AS c FROM withdraw_requests WHERE status IN ('pending','processing') AND id<=?",
+        (wid,),
+    ).fetchone()["c"]
+    conn.close()
+    if APP is not None:
+        try:
+            await send_wd_notice(APP.bot, _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, "stars"))
+        except Exception:  # noqa: BLE001
+            pass
+    return {
+        "id": wid, "lev": lev_amt, "asset": "⭐", "amount": str(stars), "method": "stars",
+        "destination": dest, "queue_position": pos, "balance": get_lev(u.id),
     }
 
 
@@ -2977,7 +3040,7 @@ def lev_to_crypto(lev: int, asset: str) -> str:
 
 
 def withdraw_menu_kb() -> InlineKeyboardMarkup:
-    wa = crypto_webapp_btn("withdraw", "💎 TON (GRAM)")
+    wa = crypto_webapp_btn("withdraw&m=ton", "💎 TON (GRAM)")
     if wa:
         # крипта оформляется во вкладке «Пополнение / вывод» Mini App
         rows = [[wa]]
@@ -3272,7 +3335,7 @@ async def wd_confirm_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
             q, f"Недостаточно Lev. Баланс: {get_lev(u.id)} Lev.", reply_markup=withdraw_menu_kb()
         )
     if wd["method"] == "stars":
-        address = f"@{u.username}" if u.username else f"tg_id {u.id}"
+        address = wd.get("address") or stars_destination(u.id, u.username) or f"tg_id {u.id}"
     else:
         address = wd.get("address") or f"CRYPTOBOT tg_id {u.id}"
     conn = db()
@@ -3584,17 +3647,24 @@ async def wd_stars_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await q.answer()
     u = q.from_user
     context.user_data.pop("await_wd", None)
-    if not u.username:
+    dest = stars_destination(u.id, u.username)
+    if not dest:
+        rows = []
+        wa = requisites_webapp_btn("withdraw", "🔐 Указать аккаунт для звёзд")
+        if wa:
+            rows.append([wa])
+        rows.append([InlineKeyboardButton("↩️ Назад", callback_data="withdraw_menu")])
         return await delete_and_send_new(
             q,
-            "⭐ Звёзды отправляются по твоему @username, а его у тебя нет.\n\n"
-            "Задай username: Telegram → Настройки → Имя пользователя, и возвращайся.",
-            reply_markup=_cancel_wd_kb(),
+            "⭐ Звёзды покупаются на аккаунт Telegram по его @username.\n\n"
+            "Укажи в «🔐 Реквизиты», на какой аккаунт присылать звёзды, "
+            "или задай себе username: Telegram → Настройки → Имя пользователя.",
+            reply_markup=InlineKeyboardMarkup(rows),
         )
     rate = get_rate("star_out")
     bal = get_lev(u.id)
     max_stars = int(bal // rate) if rate > 0 else 0
-    context.user_data["wd"] = {"method": "stars"}
+    context.user_data["wd"] = {"method": "stars", "address": dest}
     context.user_data["await_wd"] = "stars_amount"
     kb = [
         [InlineKeyboardButton(f"{n} ⭐ = {int(n * rate)} Lev", callback_data=f"wd_stars_n:{n}")]
@@ -3605,7 +3675,8 @@ async def wd_stars_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await delete_and_send_new(
         q,
         "⭐ <b>Вывод звёздами</b>\n"
-        f"Звёзды придут на <b>@{u.username}</b> как подарок от Telegram.\n\n"
+        f"Звёзды придут на <b>{dest}</b>.\n"
+        "Другой аккаунт можно указать в «🔐 Реквизиты».\n\n"
         f"Курс: {rate:g} Lev = 1 ⭐ · минимум {STARS_WITHDRAW_FRAGMENT_MIN} ⭐\n"
         f"Баланс: {bal} Lev (≈ {max_stars} ⭐)\n\n"
         "Выбери количество или напиши число ⭐:",
@@ -3622,7 +3693,8 @@ async def _wd_stars_confirm(send, context, uid: int, stars: int):
         return await send(f"Минимум {STARS_WITHDRAW_FRAGMENT_MIN} ⭐. Напиши число побольше:", _cancel_wd_kb())
     if lev > get_lev(uid):
         return await send(f"Недостаточно Lev: нужно {lev}, на балансе {get_lev(uid)}. Напиши число поменьше:", _cancel_wd_kb())
-    context.user_data["wd"] = {"method": "stars", "asset": "⭐", "amount": str(stars), "lev": lev}
+    dest = (context.user_data.get("wd") or {}).get("address")
+    context.user_data["wd"] = {"method": "stars", "asset": "⭐", "amount": str(stars), "lev": lev, "address": dest}
     context.user_data["await_wd"] = None
     kb = InlineKeyboardMarkup(
         [
@@ -3633,7 +3705,9 @@ async def _wd_stars_confirm(send, context, uid: int, stars: int):
     await send(
         "Проверь заявку:\n\n"
         f"Списать: <b>{lev} Lev</b>\n"
-        f"Получишь: <b>{stars} ⭐</b>\n\n"
+        f"Получишь: <b>{stars} ⭐</b>\n"
+        + (f"На аккаунт: <b>{dest}</b>\n" if dest else "")
+        + "\n"
         "Lev спишутся сразу, звёзды придут после обработки админом. "
         "Если заявку отклонят, Lev вернутся.",
         kb,
@@ -3802,7 +3876,7 @@ async def requisites_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     push_menu(context, "requisites_menu")
 
     uid = q.from_user.id
-    names = {"ton": "TON (GRAM)", "cryptobot": "@CryptoBot"}
+    names = {"stars": "⭐ Звёзды (аккаунт)", "ton": "TON (GRAM)", "cryptobot": "@CryptoBot"}
 
     def block(purpose: str) -> str:
         w = get_wallets(uid, purpose)
