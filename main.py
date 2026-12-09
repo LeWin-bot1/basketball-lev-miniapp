@@ -2491,6 +2491,19 @@ async def topup_star_amount_btn(update: Update, context: ContextTypes.DEFAULT_TY
     pending_invoices[chat_id] = msg.message_id
 
 
+async def pay_ok_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """«OK» под «Спасибо за покупку» — то же сообщение превращается в главное меню с балансом."""
+    q = update.callback_query
+    await q.answer()
+    uid = q.from_user.id
+    text = f"Главное меню:\n💰 Баланс: {get_lev(uid)} Lev"
+    try:
+        await q.edit_message_text(text, reply_markup=main_menu(uid))
+        set_last_menu(q.message.chat_id, q.message.message_id)
+    except Exception:  # noqa: BLE001
+        await delete_and_send_new(q, text, reply_markup=main_menu(uid))
+
+
 async def invoice_cancel_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """«Отмена» под счётом: счёт удаляется, возвращаемся в меню пополнения."""
     q = update.callback_query
@@ -3008,7 +3021,7 @@ async def successful_payment(update: Update, context: ContextTypes.DEFAULT_TYPE)
     ensure_player(u)
     sp = update.message.successful_payment
     payload = sp.invoice_payload
-    pending_invoices.pop(update.message.chat_id, None)  # счёт оплачен — не удаляем его
+    paid_invoice_mid = pending_invoices.pop(update.message.chat_id, None)  # счёт оплачен
 
     # ---------- 1) Оплата участия в матче на реальные Telegram Stars ----------
     if sp.currency == "XTR" and payload.startswith("stars_match_start:"):
@@ -3085,11 +3098,23 @@ async def successful_payment(update: Update, context: ContextTypes.DEFAULT_TYPE)
         )
         conn.commit()
         conn.close()
-        return await update.message.reply_text(
-            f"✅ Пополнение зачислено: +{lev_amt} Lev ({stars} ⭐).\n"
-            f"Баланс: {get_lev(u.id)} Lev.",
-            reply_markup=back_to_main_kb(),
+        # в чате остаётся ровно одно сообщение: убираем счёт, служебное «оплачено» и старое меню
+        chat_id = update.message.chat_id
+        for mid in (paid_invoice_mid, update.message.message_id):
+            if mid:
+                try:
+                    await context.bot.delete_message(chat_id, mid)
+                except Exception:  # noqa: BLE001
+                    pass
+        await drop_last_menu(context.bot, chat_id)
+        msg = await context.bot.send_message(
+            chat_id,
+            f"🎉 Спасибо за покупку!\n+{lev_amt} Lev ({stars} ⭐). Баланс: {get_lev(u.id)} Lev.\n\n"
+            "Перезагрузите Mini App, чтобы обновить баланс.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OK", callback_data="pay_ok")]]),
         )
+        set_last_menu(chat_id, msg.message_id)
+        return
 
     # ---------- 3) Покупка Lev за RUB (отключено, оставлено для старых счетов) ----------
     try:
@@ -7200,6 +7225,7 @@ def build_app():
     )
     app.add_handler(CallbackQueryHandler(clear_pending_input), group=-1)
     app.add_handler(CallbackQueryHandler(menu_btn, pattern=r"^menu$"))
+    app.add_handler(CallbackQueryHandler(pay_ok_btn, pattern=r"^pay_ok$"))
 
     # История операций Lev и Stars
     app.add_handler(CallbackQueryHandler(lev_withdraw_history_btn, pattern=r"^lev_withdraw_history$"))
