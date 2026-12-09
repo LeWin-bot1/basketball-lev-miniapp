@@ -2141,12 +2141,13 @@ async def friend_stars_soon(update: Update, context: ContextTypes.DEFAULT_TYPE):
 #   покупка (пополнение): star, usdt, ton       — игрок платит 1 ед. и получает N Lev
 #   вывод:                star_out, usdt_out, ton_out — игрок отдаёт N Lev за 1 ед.
 # Меняются админом: /setrate usdt 100, /setrate usdt_out 110 и т.д.
-# За 1⭐ игрока приходит ≈0.0098 GRAM ≈ 0.65 ₽ → 1⭐ = 1 Lev (1 Lev ≈ 0.65 ₽).
-# Вывод: 1 GRAM ≈ 66 ₽ → безубыток 101.5 Lev, ставим 105 (+3%). Вывод звёздами отключён.
+# За 1⭐ игрока Fragment платит ≈0.0171 GRAM → 1⭐ = 1 Lev, 1 GRAM = 1/0.0171 = 58.5 Lev.
+# Вывод: 60 Lev за 1 GRAM (+2.6% запас на комиссию сети и курс). Вывод звёздами отключён.
+# Если Fragment платит за звезду иначе: ton_out ≈ 1 / (GRAM за звезду) + 3% → /setrate ton_out N.
 # Пополнение — только звёздами (правила Telegram); usdt/ton/usdt_out оставлены для старых данных.
 DEFAULT_RATES = {
     "star": 1.0, "usdt": 100.0, "ton": 100.0,
-    "star_out": 2.1, "usdt_out": 104.0, "ton_out": 105.0,
+    "star_out": 1.2, "usdt_out": 104.0, "ton_out": 60.0,
 }
 RATE_LABELS = {
     "star": "1 ⭐", "usdt": "1 USDT", "ton": "1 TON",

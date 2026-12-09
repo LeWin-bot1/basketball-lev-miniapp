@@ -18,7 +18,7 @@ const mockConfig: CryptoConfig = {
   network: 'testnet',
   balance: 955,
   rates: {},
-  rates_out: { TON: 105 },
+  rates_out: { TON: 60 },
   stars: { in: 1, out: 2.1, presets: [25, 50, 100, 500], max: 10000, out_min: 50 },
   withdraw: { min_lev: 100, fee_pct: 0, decimals: { TON: 3 }, saved: { stars: '@Nikita_Kovalevsk', ton: null, cryptobot: null } },
 };
