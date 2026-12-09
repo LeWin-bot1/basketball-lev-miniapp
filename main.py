@@ -3615,17 +3615,22 @@ async def wd_admin_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # блокируем заявку от двойной отправки
         if not _wd_set_status(wid, "processing", from_statuses=("pending",)):
             return await q.answer("Заявка уже обрабатывается.", show_alert=True)
+        params = {
+            "user_id": row["user_id"],
+            "asset": row["asset"],
+            "amount": row["crypto_amount"],
+            "spend_id": f"lev-wd-{wid}",
+            "comment": wd_payment_comment(wid),
+        }
         try:
-            res = await crypto_pay_call(
-                "transfer",
-                {
-                    "user_id": row["user_id"],
-                    "asset": row["asset"],
-                    "amount": row["crypto_amount"],
-                    "spend_id": f"lev-wd-{wid}",
-                    "comment": wd_payment_comment(wid),
-                },
-            )
+            try:
+                res = await crypto_pay_call("transfer", params)
+            except RuntimeError as e:
+                # новым приложениям Crypto Pay первые дни нельзя добавлять комментарий — шлём без него
+                if "CANNOT_ATTACH_COMMENT" not in str(e):
+                    raise
+                params.pop("comment", None)
+                res = await crypto_pay_call("transfer", params)
         except Exception as e:
             _wd_set_status(wid, "pending", from_statuses=("processing",))
             return await q.answer(f"Не удалось отправить: {e}"[:190], show_alert=True)
