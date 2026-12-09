@@ -2496,7 +2496,7 @@ async def pay_ok_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
     uid = q.from_user.id
-    text = f"Главное меню:\n💰 Баланс: {get_lev(uid)} Lev"
+    text = "Главное меню:"
     try:
         await q.edit_message_text(text, reply_markup=main_menu(uid))
         set_last_menu(q.message.chat_id, q.message.message_id)
