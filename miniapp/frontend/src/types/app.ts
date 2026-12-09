@@ -92,7 +92,7 @@ export interface CryptoConfig {
   network: string;
   balance: number;
   rates: Partial<Record<CryptoAsset, number>>;      // покупка криптой: 1 монета → N Lev
-  rates_out?: Partial<Record<CryptoAsset, number>>; // вывод: N Lev → 1 монета
+  rates_out?: Partial<Record<CryptoAsset | 'TON_CB', number>>; // вывод: N Lev → 1 монета (TON_CB — через @CryptoBot)
   stars?: { in: number; out: number; presets?: number[]; max?: number; out_min?: number };
   withdraw: {
     min_lev: number;
@@ -126,5 +126,6 @@ export interface WithdrawResult {
   method: WithdrawMethod;
   destination: string;
   queue_position: number;
+  status?: string; // 'paid' — выплачено сразу (@CryptoBot)
   balance: number;
 }

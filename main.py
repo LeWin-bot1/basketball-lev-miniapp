@@ -2195,11 +2195,15 @@ async def friend_stars_soon(update: Update, context: ContextTypes.DEFAULT_TYPE):
 DEFAULT_RATES = {
     "star": 1.0, "usdt": 100.0, "ton": 100.0,
     "star_out": 1.2, "usdt_out": 104.0, "ton_out": 60.0,
+    # вывод через @CryptoBot дороже: Crypto Pay берёт ~3% с пополнения кассы
+    "ton_out_cb": 62.0,
 }
 RATE_LABELS = {
     "star": "1 ⭐", "usdt": "1 USDT", "ton": "1 TON",
-    "star_out": "1 ⭐ (вывод)", "usdt_out": "1 USDT (вывод)", "ton_out": "1 TON (вывод)",
+    "star_out": "1 ⭐ (вывод)", "usdt_out": "1 USDT (вывод)", "ton_out": "1 GRAM (вывод на кошелёк)",
+    "ton_out_cb": "1 GRAM (вывод в @CryptoBot)",
 }
+AUTO_PAYOUT_MAX_LEV = int(os.getenv("AUTO_PAYOUT_MAX_LEV", "6000"))  # до этой суммы @CryptoBot платит сам
 CURRENCY_NAMES = {"star": "⭐ Stars", "usdt": "💵 USDT", "ton": "💎 TON"}
 STARS_WITHDRAW_FRAGMENT_MIN = 50          # Fragment продаёт звёзды от 50 штук
 STARS_WITHDRAW_PRESETS = [50, 100, 250, 500]
@@ -2238,7 +2242,10 @@ def rates_text(kind: str = "in") -> str:
         return "1 ⭐" if k == "star" else f"1 {k.upper()}"
 
     buy = f"• 1 ⭐ → {get_rate('star'):g} Lev"
-    sell = f"• {get_rate('ton_out'):g} Lev → 1 TON (GRAM)"
+    sell = (
+        f"• {get_rate('ton_out_cb'):g} Lev → 1 GRAM — в @CryptoBot (моментально)\n"
+        f"• {get_rate('ton_out'):g} Lev → 1 GRAM — на свой кошелёк (в течение 3 часов)"
+    )
     if kind == "in":
         return buy
     if kind == "out":
@@ -2725,7 +2732,7 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
         dest = address
     if lev_amt < WITHDRAW_MIN:
         raise ValueError(f"Минимальная сумма вывода: {WITHDRAW_MIN} Lev")
-    amount = lev_to_crypto(lev_amt, asset)
+    amount = lev_to_crypto(lev_amt, asset, method)
     if float(amount) <= 0:
         raise ValueError("Слишком маленькая сумма для вывода")
     if not sub_lev_safe(u.id, lev_amt):
@@ -2744,12 +2751,36 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
         (wid,),
     ).fetchone()["c"]
     conn.close()
-    if wd_chat_id() and APP is not None:
+    status = "pending"
+    if method == "cryptobot" and lev_amt <= AUTO_PAYOUT_MAX_LEV and APP is not None:
+        # @CryptoBot — моментально: бот сам переводит GRAM, админу приходит отчёт
+        err = await cryptobot_payout(APP.bot, wid, row)
+        conn = db()
+        row = conn.execute("SELECT * FROM withdraw_requests WHERE id=?", (wid,)).fetchone()
+        conn.close()
+        if err is None:
+            status = "paid"
+            try:
+                await send_wd_notice(APP.bot, "✅ Выплачено автоматически\n\n" + _wd_admin_text(row))
+            except Exception:
+                pass
+        else:
+            try:
+                await send_wd_notice(
+                    APP.bot,
+                    f"⚠️ Автовыплата не прошла: {err}\nПополни кассу (/kassa) и нажми «Отправить».\n\n"
+                    + _wd_admin_text(row),
+                    reply_markup=_wd_admin_kb(wid, method),
+                )
+            except Exception:
+                pass
+    elif wd_chat_id() and APP is not None:
         try:
             await send_wd_notice(APP.bot, _wd_admin_text(row), reply_markup=_wd_admin_kb(wid, method))
         except Exception:
             pass
     return {
+        "status": status,
         "id": wid,
         "lev": lev_amt,
         "asset": asset,
@@ -3058,8 +3089,8 @@ async def balance_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # -------------------- WITHDRAW / REQUISITES (LEV) --------------------
 # -------------------- ВЫВОД LEV В КРИПТУ --------------------
 WD_METHODS = {
-    "cryptobot": "🤖 TON (GRAM) в @CryptoBot",
-    "ton": "💎 TON (GRAM) на свой кошелёк",
+    "cryptobot": "🤖 GRAM в @CryptoBot — моментально",
+    "ton": "💎 GRAM на свой кошелёк — в течение 3 часов",
 }
 WD_METHOD_SHORT = {"cryptobot": "CryptoBot", "trc20": "USDT TRC20", "ton": "TON-кошелёк",
                    "stars": "Звёзды (Fragment)"}
@@ -3074,9 +3105,12 @@ def withdraw_fee_pct() -> float:
         return 0.0
 
 
-def lev_to_crypto(lev: int, asset: str) -> str:
+def lev_to_crypto(lev: int, asset: str, method: Optional[str] = None) -> str:
     """Сколько монет получит игрок за lev (по курсу, минус комиссия), строкой для API."""
-    rate = get_rate(asset.lower() + "_out")  # курс ВЫВОДА
+    key = asset.lower() + "_out"
+    if method == "cryptobot" and asset == "TON":
+        key = "ton_out_cb"
+    rate = get_rate(key)  # курс ВЫВОДА
     net = lev * (1 - withdraw_fee_pct() / 100.0) / rate
     d = WD_DECIMALS.get(asset, 2)
     factor = 10 ** d
@@ -3108,9 +3142,9 @@ async def withdraw_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (
         f"🏦 <b>Вывод Lev</b>\n💰 Баланс: {get_lev(q.from_user.id)} Lev\n\n"
         f"Курс вывода:\n{rates_text('out')}\n"
-        f"Минимум в TON: {WITHDRAW_MIN} Lev"
+        f"Минимум: {WITHDRAW_MIN} Lev"
         + (f" · комиссия {fee:g}%" if fee else "")
-        + "\n\nВывод — в TON (GRAM): в @CryptoBot или на свой кошелёк."
+        + "\n\n🤖 В @CryptoBot — моментально\n💎 На свой кошелёк — в течение 3 часов"
     )
     await delete_and_send_new(q, text, reply_markup=withdraw_menu_kb(), parse_mode=ParseMode.HTML)
 
@@ -3296,7 +3330,7 @@ async def wd_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE, text
         if lev_amt > bal:
             return await reply(f"Недостаточно Lev. Баланс: {bal} Lev.")
         asset = wd["asset"]
-        amount = lev_to_crypto(lev_amt, asset)
+        amount = lev_to_crypto(lev_amt, asset, method)
         if float(amount) <= 0:
             return await reply("Слишком маленькая сумма для вывода. Укажи больше Lev.")
         wd["lev"] = lev_amt
@@ -3613,32 +3647,9 @@ async def wd_admin_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if action == "wadm_pay":
         # блокируем заявку от двойной отправки
-        if not _wd_set_status(wid, "processing", from_statuses=("pending",)):
-            return await q.answer("Заявка уже обрабатывается.", show_alert=True)
-        params = {
-            "user_id": row["user_id"],
-            "asset": row["asset"],
-            "amount": row["crypto_amount"],
-            "spend_id": f"lev-wd-{wid}",
-            "comment": wd_payment_comment(wid),
-        }
-        try:
-            try:
-                res = await crypto_pay_call("transfer", params)
-            except RuntimeError as e:
-                # новым приложениям Crypto Pay первые дни нельзя добавлять комментарий — шлём без него
-                if "CANNOT_ATTACH_COMMENT" not in str(e):
-                    raise
-                params.pop("comment", None)
-                res = await crypto_pay_call("transfer", params)
-        except Exception as e:
-            _wd_set_status(wid, "pending", from_statuses=("processing",))
-            return await q.answer(f"Не удалось отправить: {e}"[:190], show_alert=True)
-        _wd_set_status(wid, "paid", tx=f"cryptobot:{res.get('transfer_id')}")
-        await _wd_paid_notify(
-            context.bot, row["user_id"], wid,
-            f"{row['crypto_amount']} {row['asset']} отправлены в @CryptoBot.",
-        )
+        err = await cryptobot_payout(context.bot, wid, row)
+        if err:
+            return await q.answer(err[:190], show_alert=True)
     elif action == "wadm_paid":
         if not _wd_set_status(wid, "paid", tx="manual"):
             return await q.answer("Заявка уже обработана.", show_alert=True)
@@ -3664,6 +3675,40 @@ async def wd_admin_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text(_wd_admin_text(row))
     except Exception:
         pass
+
+
+async def cryptobot_payout(bot, wid: int, row) -> Optional[str]:
+    """Перевести GRAM игроку через @CryptoBot. None — успех, иначе текст ошибки."""
+    if not _wd_set_status(wid, "processing", from_statuses=("pending",)):
+        return "Заявка уже обрабатывается."
+    params = {
+        "user_id": row["user_id"],
+        "asset": row["asset"],
+        "amount": row["crypto_amount"],
+        "spend_id": f"lev-wd-{wid}",
+        "comment": wd_payment_comment(wid),
+    }
+    try:
+        try:
+            res = await crypto_pay_call("transfer", params)
+        except RuntimeError as e:
+            # новым приложениям Crypto Pay первые дни нельзя добавлять комментарий — шлём без него
+            if "CANNOT_ATTACH_COMMENT" not in str(e):
+                raise
+            params.pop("comment", None)
+            res = await crypto_pay_call("transfer", params)
+    except Exception as e:  # noqa: BLE001
+        _wd_set_status(wid, "pending", from_statuses=("processing",))
+        msg = str(e)
+        if "INSUFFICIENT_FUNDS" in msg:
+            return "В кассе Crypto Pay не хватает GRAM"
+        return f"Не удалось отправить: {msg}"
+    _wd_set_status(wid, "paid", tx=f"cryptobot:{res.get('transfer_id')}")
+    await _wd_paid_notify(
+        bot, row["user_id"], wid,
+        f"{row['crypto_amount']} {row['asset']} отправлены в @CryptoBot.",
+    )
+    return None
 
 
 async def cmd_backup(update: Update, context: ContextTypes.DEFAULT_TYPE):

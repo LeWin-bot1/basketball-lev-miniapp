@@ -335,7 +335,7 @@ async def crypto_config(user: TelegramInitData = Depends(get_current_user)):
         "network": b.CRYPTO_PAY_NETWORK,
         "balance": b.get_lev(uid),
         "rates": {},                                   # пополнение криптой выключено
-        "rates_out": {"TON": b.get_rate("ton_out")},   # вывод: N Lev → 1 TON (GRAM)
+        "rates_out": {"TON": b.get_rate("ton_out"), "TON_CB": b.get_rate("ton_out_cb")},  # N Lev → 1 GRAM
         "stars": {
             "in": b.get_rate("star"), "out": b.get_rate("star_out"),
             "presets": b.STAR_TOPUP_OPTIONS, "max": b.STARS_DEPOSIT_MAX,

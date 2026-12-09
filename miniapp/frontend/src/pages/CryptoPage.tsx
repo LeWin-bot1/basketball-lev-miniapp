@@ -18,7 +18,7 @@ const mockConfig: CryptoConfig = {
   network: 'testnet',
   balance: 955,
   rates: {},
-  rates_out: { TON: 60 },
+  rates_out: { TON: 60, TON_CB: 62 },
   stars: { in: 1, out: 2.1, presets: [25, 50, 100, 500], max: 10000, out_min: 50 },
   withdraw: { min_lev: 100, fee_pct: 0, decimals: { TON: 3 }, saved: { stars: '@Nikita_Kovalevsk', ton: null, cryptobot: null } },
 };
@@ -138,8 +138,8 @@ function Deposit({ cfg, onPaid }: { cfg: CryptoConfig; onPaid: () => void }) {
 const TG_USERNAME = /^(?:https?:\/\/)?(?:t\.me\/)?@?[A-Za-z][A-Za-z0-9_]{3,31}\/?$/;
 
 const METHODS: { id: WithdrawMethod; icon: string; title: string; sub: string }[] = [
-  { id: 'cryptobot', icon: '🤖', title: 'В @CryptoBot', sub: 'TON (GRAM) на твой Telegram · без комиссии сети' },
-  { id: 'ton', icon: '💎', title: 'На свой TON-кошелёк', sub: 'Tonkeeper, Telegram Wallet и др.' },
+  { id: 'cryptobot', icon: '🤖', title: 'В @CryptoBot · моментально', sub: 'GRAM приходит сразу на твой Telegram' },
+  { id: 'ton', icon: '💎', title: 'На свой кошелёк · до 3 часов', sub: 'Tonkeeper, Telegram Wallet и др. Отправим в течение 3 часов' },
 ];
 
 function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number) => void }) {
@@ -156,7 +156,7 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
 
   const levNum = parseInt(lev || '0', 10) || 0;
   const dec = cfg.withdraw.decimals.TON ?? 3;
-  const outRate = cfg.rates_out?.TON ?? 100;
+  const outRate = (method === 'cryptobot' ? cfg.rates_out?.TON_CB : undefined) ?? cfg.rates_out?.TON ?? 60;
   const out = Math.floor(((levNum * (1 - cfg.withdraw.fee_pct / 100)) / outRate) * 10 ** dec + 1e-9) / 10 ** dec;
   const addrOk = method === 'cryptobot' || TON.test(address.trim());
   const levErr =
@@ -206,8 +206,19 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
           {fmtLev(done.lev)} Lev → <span className="gold-text">{done.amount} {done.method === 'stars' ? '⭐' : 'TON'}</span>
         </div>
         <div className="mt-2 break-all text-xs text-ink-400">Куда: {done.destination}</div>
-        <div className="mt-3"><Chip tone="wait">⏳ Место в очереди: {done.queue_position}</Chip></div>
-        <p className="mt-3 text-xs text-ink-400">Бот пришлёт уведомление, когда выплата будет отправлена.</p>
+        {done.status === 'paid' ? (
+          <>
+            <div className="mt-3"><Chip tone="ok">✅ Выплачено</Chip></div>
+            <p className="mt-3 text-xs text-ink-400">GRAM уже в @CryptoBot — проверь кошелёк.</p>
+          </>
+        ) : (
+          <>
+            <div className="mt-3"><Chip tone="wait">⏳ Место в очереди: {done.queue_position}</Chip></div>
+            <p className="mt-3 text-xs text-ink-400">
+              {done.method === 'ton' ? 'Отправим в течение 3 часов. ' : ''}Бот пришлёт уведомление, когда выплата будет отправлена.
+            </p>
+          </>
+        )}
         <button onClick={() => navigate('/wallet?tab=withdrawals')} className="btn-gold mt-4 w-full">Смотреть статус</button>
         <button onClick={() => { setDone(null); setLev(''); setStarsN(''); }} className="btn-ghost mt-2 w-full">Новый вывод</button>
       </div>
@@ -332,7 +343,7 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
           <span className="tabular text-lg font-extrabold"><span className="gold-text">{levNum > 0 ? out.toFixed(dec) : '0'}</span> <span className="text-sm text-gold-400">TON</span></span>
         </div>
         <div className="mt-2 text-[11px] text-ink-400">
-          Курс вывода: {outRate} Lev → 1 TON (GRAM){cfg.withdraw.fee_pct ? ` · комиссия ${cfg.withdraw.fee_pct}%` : ''}
+          Курс вывода: {outRate} Lev → 1 GRAM{cfg.withdraw.fee_pct ? ` · комиссия ${cfg.withdraw.fee_pct}%` : ''}
         </div>
         {levErr && <p className="mt-2 text-[11px] text-rose-300">{levErr}</p>}
         {cbOff && <p className="mt-2 text-[11px] text-rose-300">Вывод в @CryptoBot временно недоступен — выбери свой кошелёк.</p>}
@@ -392,8 +403,13 @@ export default function CryptoPage() {
           <span className="text-right text-ink-600">—</span>
         </div>
         <div className="tabular grid grid-cols-3 px-4 py-2 text-sm">
-          <span className="text-ink-300">💎 1 TON</span>
-          <span className="text-center text-ink-600">—</span>
+          <span className="text-ink-300">🤖 1 GRAM</span>
+          <span className="text-center text-[11px] text-ink-400">@CryptoBot · сразу</span>
+          <span className="text-right font-semibold text-rose-300">−{data.rates_out?.TON_CB ?? data.rates_out?.TON ?? '—'} Lev</span>
+        </div>
+        <div className="tabular grid grid-cols-3 px-4 py-2 text-sm">
+          <span className="text-ink-300">💎 1 GRAM</span>
+          <span className="text-center text-[11px] text-ink-400">кошелёк · до 3 ч</span>
           <span className="text-right font-semibold text-rose-300">−{data.rates_out?.TON ?? '—'} Lev</span>
         </div>
         <p className="border-t border-white/[0.06] px-4 py-2 text-[11px] text-ink-400">
