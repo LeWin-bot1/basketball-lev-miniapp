@@ -1084,7 +1084,7 @@ async def cmd_setsupport(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 ADMIN_GROUP_COMMANDS = {
     "/addlev", "/setrate", "/rates", "/setfee", "/wlist", "/wapprove", "/wreject",
-    "/starslist", "/backup", "/setsupport", "/setwdchat", "/setadminchat",
+    "/starslist", "/backup", "/setsupport", "/setwdchat", "/setadminchat", "/kassa",
 }
 
 
@@ -1095,6 +1095,49 @@ def admin_chat_id() -> int:
         return int(v) if v else 0
     except ValueError:
         return 0
+
+
+async def cmd_kassa(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/kassa — баланс приложения Crypto Pay; /kassa 5 — счёт на пополнение кассы 5 GRAM (только админ)."""
+    u = update.effective_user
+    if not u or not is_admin(u.id):
+        return
+    if not CRYPTO_PAY_TOKEN:
+        return await update.message.reply_text("CRYPTO_PAY_TOKEN не задан на Render.")
+    net = "тестовая сеть (@CryptoTestnetBot)" if "testnet" in CRYPTO_PAY_API else "основная сеть (@CryptoBot)"
+    if context.args:
+        try:
+            amount = float(context.args[0].replace(",", "."))
+            assert amount > 0
+        except (ValueError, AssertionError):
+            return await update.message.reply_text("Пример: /kassa 5 — пополнить кассу на 5 GRAM")
+        try:
+            inv = await crypto_pay_call(
+                "createInvoice",
+                {"asset": "TON", "amount": f"{amount:g}", "description": "Пополнение кассы LEWIN (выплаты игрокам)",
+                 "payload": "kassa", "expires_in": 3600},
+            )
+        except Exception as e:  # noqa: BLE001
+            return await update.message.reply_text(f"Не удалось создать счёт: {e}"[:300])
+        url = inv.get("bot_invoice_url") or inv.get("pay_url")
+        return await update.message.reply_text(
+            f"🧾 Счёт на пополнение кассы: {amount:g} GRAM ({net}).\n"
+            "Оплати его со своего кошелька в CryptoBot — деньги лягут на баланс приложения, "
+            "и бот сможет выплачивать игрокам.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"💎 Оплатить {amount:g} GRAM", url=url)]]),
+        )
+    try:
+        bal = await crypto_pay_call("getBalance", {})
+    except Exception as e:  # noqa: BLE001
+        return await update.message.reply_text(f"Не удалось получить баланс: {e}"[:300])
+    lines = [
+        f"• {b.get('currency_code')}: {b.get('available')}"
+        for b in bal if float(b.get("available") or 0) > 0 or b.get("currency_code") in ("TON", "GRAM")
+    ]
+    await update.message.reply_text(
+        f"💼 Касса Crypto Pay — {net}\n" + ("\n".join(lines) or "пусто")
+        + "\n\nПополнить: /kassa 5 (сумма в GRAM)"
+    )
 
 
 async def cmd_setadminchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -7068,6 +7111,7 @@ def build_app():
     app.add_handler(CommandHandler("setsupport", cmd_setsupport))
     app.add_handler(CommandHandler("addlev", cmd_addlev))
     app.add_handler(CommandHandler("setadminchat", cmd_setadminchat))
+    app.add_handler(CommandHandler("kassa", cmd_kassa))
     app.add_handler(CommandHandler("backup", cmd_backup))
     app.add_handler(CallbackQueryHandler(invoice_cancel_btn, pattern=r"^invoice_cancel$"))
     app.add_handler(CallbackQueryHandler(topup_star_amount_btn, pattern=r"^topup_star:\d+$"))
