@@ -1085,7 +1085,7 @@ async def cmd_setsupport(update: Update, context: ContextTypes.DEFAULT_TYPE):
 ADMIN_GROUP_COMMANDS = {
     "/addlev", "/setrate", "/rates", "/setfee", "/wlist", "/wapprove", "/wreject",
     "/starslist", "/backup", "/setsupport", "/setwdchat", "/setadminchat", "/kassa",
-    "/wdone", "/wcancel",
+    "/wdone", "/wcancel", "/autorate",
 }
 
 
@@ -2266,12 +2266,17 @@ DEFAULT_RATES = {
     "ton_out_cb": 62.0,
     # только для показа в «💱 Курс» (рубли); GRAM берём живым курсом из CryptoBot, это запасной
     "gram_rub": 66.0, "star_rub": 1.32,
+    # автокурс вывода: Telegram платит за 1⭐ ≈ $0.013 (в GRAM по текущей цене) + запас в %
+    "star_usd": 0.013, "margin_own": 2.6, "margin_cb": 6.0,
 }
 RATE_LABELS = {
     "star": "1 ⭐", "usdt": "1 USDT", "ton": "1 TON",
     "star_out": "1 ⭐ (вывод)", "usdt_out": "1 USDT (вывод)", "ton_out": "1 GRAM (вывод на кошелёк)",
     "ton_out_cb": "1 GRAM (вывод в @CryptoBot)",
     "gram_rub": "цена 1 GRAM в ₽ (если CryptoBot не ответил)",
+    "star_usd": "сколько $ платит Telegram за 1 ⭐ (для автокурса)",
+    "margin_own": "запас автокурса, % (вывод на кошелёк)",
+    "margin_cb": "запас автокурса, % (вывод в @CryptoBot)",
     "star_rub": "цена 1 ⭐ в ₽ (для справки)",
 }
 AUTO_PAYOUT_MAX_LEV = int(os.getenv("AUTO_PAYOUT_MAX_LEV", "6000"))  # до этой суммы @CryptoBot платит сам
@@ -2325,6 +2330,121 @@ def rates_text(kind: str = "in") -> str:
 
 
 _GRAM_RUB_CACHE: Dict[str, float] = {}
+_GRAM_USD_CACHE: Dict[str, float] = {}
+
+
+def auto_rate_on() -> bool:
+    return (get_config("auto_rate", "1") or "1") == "1"
+
+
+async def gram_usd_price() -> Optional[float]:
+    """Цена 1 GRAM в долларах из CryptoBot (кэш 5 мин)."""
+    now = time.time()
+    if _GRAM_USD_CACHE.get("ts", 0) > now - 300 and _GRAM_USD_CACHE.get("rate"):
+        return _GRAM_USD_CACHE["rate"]
+    if not CRYPTO_PAY_TOKEN:
+        return None
+    try:
+        rates = await crypto_pay_call("getExchangeRates", {})
+    except Exception as e:  # noqa: BLE001
+        logging.warning("getExchangeRates failed: %s", e)
+        return None
+    for r in rates:
+        if r.get("source") in ("TON", "GRAM") and r.get("target") == "USD" and r.get("is_valid", True):
+            rate = float(r["rate"])
+            if rate > 0:
+                _GRAM_USD_CACHE.update(rate=rate, ts=now)
+                return rate
+    return None
+
+
+def auto_rates_for(usd: float) -> Tuple[float, float, float]:
+    """(безубыток, курс на кошелёк, курс в @CryptoBot) — Lev за 1 GRAM при цене usd."""
+    breakeven = usd * get_rate("star") / get_rate("star_usd")
+    own = round(breakeven * (1 + get_rate("margin_own") / 100), 1)
+    cb = round(breakeven * (1 + get_rate("margin_cb") / 100), 1)
+    return breakeven, own, cb
+
+
+async def refresh_auto_rates() -> Optional[str]:
+    """Пересчитать курс вывода по бирже. Возвращает текст изменения или None."""
+    if not auto_rate_on():
+        return None
+    usd = await gram_usd_price()
+    if not usd:
+        return None
+    _be, own, cb = auto_rates_for(usd)
+    old_own = get_rate("ton_out")
+    # защита от сбоя котировки: скачок больше чем на 40% не применяем, пишем админу
+    if old_own > 0 and abs(own / old_own - 1) > 0.40:
+        if get_config("auto_rate_warned", "") != f"{own}":
+            set_config("auto_rate_warned", f"{own}")
+            if APP is not None:
+                try:
+                    await APP.bot.send_message(
+                        admin_chat_id() or ADMIN_ID,
+                        f"‼️ Автокурс: GRAM = ${usd:.3f}, новый курс {own:g} Lev вместо {old_own:g} "
+                        "(скачок > 40%). Не применил. Проверь и поставь вручную: /setrate ton_out N "
+                        "или /autorate on, если всё верно.",
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+        return None
+    if own == old_own and cb == get_rate("ton_out_cb"):
+        return None
+    set_config("rate_ton_out", str(own))
+    set_config("rate_ton_out_cb", str(cb))
+    set_config("auto_rate_ts", str(int(time.time())))
+    return f"GRAM ${usd:.3f}: кошелёк {old_own:g} → {own:g}, @CryptoBot → {cb:g} Lev"
+
+
+async def auto_rate_loop() -> None:
+    """Каждые 15 минут подстраиваем курс вывода под биржевую цену GRAM."""
+    await asyncio.sleep(30)
+    while True:
+        try:
+            changed = await refresh_auto_rates()
+            if changed:
+                logging.info("auto rate: %s", changed)
+        except Exception as e:  # noqa: BLE001
+            logging.warning("auto rate error: %s", e)
+        await asyncio.sleep(900)
+
+
+async def cmd_autorate(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/autorate — статус; /autorate on|off — включить/выключить автокурс вывода."""
+    if not is_admin(update.effective_user.id):
+        return
+    arg = (context.args[0].lower() if context.args else "")
+    if arg in ("on", "off"):
+        set_config("auto_rate", "1" if arg == "on" else "0")
+        set_config("auto_rate_warned", "")
+        if arg == "on":
+            # ручной «on» подтверждает и большой скачок
+            usd = await gram_usd_price()
+            if usd:
+                _be, own, cb = auto_rates_for(usd)
+                set_config("rate_ton_out", str(own))
+                set_config("rate_ton_out_cb", str(cb))
+    usd = await gram_usd_price()
+    lines = [f"🔄 Автокурс: {'ВКЛ' if auto_rate_on() else 'ВЫКЛ'} (обновление каждые 15 мин)"]
+    if usd:
+        be, own, cb = auto_rates_for(usd)
+        lines += [
+            f"GRAM сейчас: ${usd:.3f} (CryptoBot)",
+            f"За 1 ⭐ Telegram платит ≈ {get_rate('star_usd') / usd:.4f} GRAM",
+            f"Безубыток: {be:.1f} Lev за 1 GRAM",
+            f"По бирже: кошелёк {own:g} (+{get_rate('margin_own'):g}%), @CryptoBot {cb:g} (+{get_rate('margin_cb'):g}%)",
+        ]
+    else:
+        lines.append("Цена GRAM недоступна (нет CRYPTO_PAY_TOKEN или CryptoBot не ответил).")
+    lines += [
+        f"Сейчас в боте: кошелёк {get_rate('ton_out'):g}, @CryptoBot {get_rate('ton_out_cb'):g} Lev за 1 GRAM",
+        "",
+        "Настройки: /setrate star_usd 0.013 · /setrate margin_own 2.6 · /setrate margin_cb 6",
+        "Вкл/выкл: /autorate on · /autorate off",
+    ]
+    await update.message.reply_text("\n".join(lines))
 
 
 async def gram_rub_price() -> Tuple[float, bool]:
@@ -2369,7 +2489,8 @@ async def rates_full_text() -> str:
         f"• 1 GRAM ≈ {_rub(gram_rub)}" + (" (курс CryptoBot)" if live else "") + "\n"
         f"• 100 Lev → {100 / cb:.3f} GRAM ≈ {_rub(100 / cb * gram_rub)} (@CryptoBot)\n"
         f"• 100 Lev → {100 / own:.3f} GRAM ≈ {_rub(100 / own * gram_rub)} (кошелёк)\n\n"
-        "<i>Рубли — для ориентира, курс GRAM меняется.</i>"
+        + ("<i>Курс вывода обновляется автоматически по бирже.</i>" if auto_rate_on()
+           else "<i>Рубли — для ориентира, курс GRAM меняется.</i>")
     )
 
 
@@ -3052,7 +3173,16 @@ async def cmd_setrate(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         return await update.message.reply_text("Курс должен быть положительным числом.")
     set_config(f"rate_{context.args[0]}", str(val))
-    await update.message.reply_text(f"✅ Курс обновлён.\n\n{rates_text('both')}", parse_mode=ParseMode.HTML)
+    note = ""
+    if context.args[0] in ("ton_out", "ton_out_cb") and auto_rate_on():
+        set_config("auto_rate", "0")
+        note = "\n\n⚠️ Автокурс выключен, чтобы не перезаписать твой курс. Включить снова: /autorate on"
+    elif context.args[0] in ("star", "star_usd", "margin_own", "margin_cb") and auto_rate_on():
+        await refresh_auto_rates()
+        note = "\n\n🔄 Автокурс пересчитан."
+    await update.message.reply_text(
+        f"✅ Курс обновлён.\n\n{rates_text('both')}{note}", parse_mode=ParseMode.HTML
+    )
 
 
 async def cmd_rates(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -7235,6 +7365,7 @@ async def post_init(application) -> None:
         logging.warning("set_my_commands failed: %s", e)
     asyncio.create_task(wd_msg_cleanup_loop(application))
     asyncio.create_task(keep_awake_loop())
+    asyncio.create_task(auto_rate_loop())
     # Описание бота («Что умеет этот бот?») — из BOT_DESCRIPTION.txt.
     # Заголовок «Что умеет этот бот?» Telegram добавляет сам, в тексте его быть не должно.
     try:
@@ -7340,6 +7471,7 @@ def build_app():
     app.add_handler(CommandHandler("addlev", cmd_addlev))
     app.add_handler(CommandHandler("setadminchat", cmd_setadminchat))
     app.add_handler(CommandHandler("kassa", cmd_kassa))
+    app.add_handler(CommandHandler("autorate", cmd_autorate))
     app.add_handler(CommandHandler("wdone", cmd_wdone))
     app.add_handler(CommandHandler("wcancel", cmd_wcancel))
     app.add_handler(CommandHandler("backup", cmd_backup))
