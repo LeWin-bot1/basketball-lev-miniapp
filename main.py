@@ -2264,11 +2264,15 @@ DEFAULT_RATES = {
     "star_out": 1.2, "usdt_out": 104.0, "ton_out": 60.0,
     # вывод через @CryptoBot дороже: Crypto Pay берёт ~3% с пополнения кассы
     "ton_out_cb": 62.0,
+    # только для показа в «💱 Курс» (рубли); GRAM берём живым курсом из CryptoBot, это запасной
+    "gram_rub": 66.0, "star_rub": 1.32,
 }
 RATE_LABELS = {
     "star": "1 ⭐", "usdt": "1 USDT", "ton": "1 TON",
     "star_out": "1 ⭐ (вывод)", "usdt_out": "1 USDT (вывод)", "ton_out": "1 GRAM (вывод на кошелёк)",
     "ton_out_cb": "1 GRAM (вывод в @CryptoBot)",
+    "gram_rub": "цена 1 GRAM в ₽ (если CryptoBot не ответил)",
+    "star_rub": "цена 1 ⭐ в ₽ (для справки)",
 }
 AUTO_PAYOUT_MAX_LEV = int(os.getenv("AUTO_PAYOUT_MAX_LEV", "6000"))  # до этой суммы @CryptoBot платит сам
 CURRENCY_NAMES = {"star": "⭐ Stars", "usdt": "💵 USDT", "ton": "💎 TON"}
@@ -2320,6 +2324,55 @@ def rates_text(kind: str = "in") -> str:
     return f"🟢 <b>Покупка Lev</b> (пополнение):\n{buy}\n\n🔴 <b>Вывод Lev</b>:\n{sell}"
 
 
+_GRAM_RUB_CACHE: Dict[str, float] = {}
+
+
+async def gram_rub_price() -> Tuple[float, bool]:
+    """Цена 1 GRAM в рублях: живой курс из CryptoBot (кэш 10 мин), иначе /setrate gram_rub."""
+    now = time.time()
+    if _GRAM_RUB_CACHE.get("ts", 0) > now - 600 and _GRAM_RUB_CACHE.get("rate"):
+        return _GRAM_RUB_CACHE["rate"], True
+    if CRYPTO_PAY_TOKEN:
+        try:
+            rates = await crypto_pay_call("getExchangeRates", {})
+            for r in rates:
+                if r.get("source") in ("TON", "GRAM") and r.get("target") == "RUB" and r.get("is_valid", True):
+                    rate = float(r["rate"])
+                    if rate > 0:
+                        _GRAM_RUB_CACHE.update(rate=rate, ts=now)
+                        return rate, True
+        except Exception as e:  # noqa: BLE001
+            logging.warning("getExchangeRates failed: %s", e)
+    return get_rate("gram_rub"), False
+
+
+def _rub(x: float) -> str:
+    return f"{x:,.2f}".replace(",", " ").replace(".", ",") + " ₽"
+
+
+async def rates_full_text() -> str:
+    """«💱 Курс»: звёзды → Lev → GRAM → рубли."""
+    gram_rub, live = await gram_rub_price()
+    star_in = get_rate("star")
+    cb, own = get_rate("ton_out_cb"), get_rate("ton_out")
+    star_rub = get_rate("star_rub")
+    return (
+        "💱 <b>Курс Lev</b>\n\n"
+        "🟢 <b>Покупка Lev</b>\n"
+        f"• 1 ⭐ → {star_in:g} Lev\n"
+        f"• 100 ⭐ → {100 * star_in:g} Lev\n"
+        f"<i>1 ⭐ стоит ≈ {_rub(star_rub)} на Fragment, дороже в App Store</i>\n\n"
+        "🔴 <b>Вывод Lev в GRAM (TON)</b>\n"
+        f"• 🤖 @CryptoBot — моментально: {cb:g} Lev → 1 GRAM\n"
+        f"• 💎 свой кошелёк — до 3 часов: {own:g} Lev → 1 GRAM\n\n"
+        "🇷🇺 <b>В рублях</b>\n"
+        f"• 1 GRAM ≈ {_rub(gram_rub)}" + (" (курс CryptoBot)" if live else "") + "\n"
+        f"• 100 Lev → {100 / cb:.3f} GRAM ≈ {_rub(100 / cb * gram_rub)} (@CryptoBot)\n"
+        f"• 100 Lev → {100 / own:.3f} GRAM ≈ {_rub(100 / own * gram_rub)} (кошелёк)\n\n"
+        "<i>Рубли — для ориентира, курс GRAM меняется.</i>"
+    )
+
+
 async def rates_menu_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Кнопка «💱 Курс» в главном меню."""
     q = update.callback_query
@@ -2327,8 +2380,7 @@ async def rates_menu_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     fee = withdraw_fee_pct()
     await delete_and_send_new(
         q,
-        "💱 <b>Курс Lev</b>\n\n"
-        + rates_text("both")
+        await rates_full_text()
         + (f"\n\nКомиссия за вывод: {fee:g}%" if fee else ""),
         parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup(
