@@ -646,6 +646,7 @@ STARS_GOAL_POINTS = [6, 8, 12]    # матчи на звёзды
 STAR_STAKES = [1, 25, 50]         # ставки в звёздах
 MATCHMAKING_TIMEOUT = 120
 DEFAULT_STAKE_LEV = 25
+MM_STAKES = [25, 100, 500, 1000]   # ставки матчмейкинга (очередь своя для каждой ставки)
 BOT_ID = 0
 TURN_TIMEOUT = 90.0  # 1.5 минуты
 
@@ -5102,8 +5103,47 @@ async def choose_mode(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ),
         )
 
+    if mode == "mm":
+        bal = get_lev(q.from_user.id)
+        btns = [
+            InlineKeyboardButton(f"{s_} Lev", callback_data=f"mm_stake:{s_}") for s_ in MM_STAKES
+        ]
+        return await delete_and_send_new(
+            q,
+            f"🎯 Матчмейкинг — на сколько играем?\n💰 Баланс: {bal} Lev\n\n"
+            "Соперник подбирается с такой же ставкой. Ставка спишется, когда матч начнётся.",
+            reply_markup=InlineKeyboardMarkup(
+                [btns[:2], btns[2:], [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")]]
+            ),
+        )
+
     # Остальные режимы стартуют сразу — игра на попадание, цель выбирать не нужно
     return await choose_goal(update, context, mode=mode)
+
+
+async def mm_stake_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Выбрана ставка матчмейкинга (25/100/500/1000)."""
+    q = update.callback_query
+    stake = int(q.data.split(":")[1])
+    if stake not in MM_STAKES:
+        return await q.answer()
+    bal = get_lev(q.from_user.id)
+    if bal < stake:
+        await q.answer()
+        return await delete_and_send_new(
+            q,
+            f"❗ Не хватает Lev для ставки {stake}. Твой баланс: {bal} Lev.",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton("💸 Пополнить Lev", callback_data="shop")],
+                    [InlineKeyboardButton("↩️ Другая ставка", callback_data="mode:mm")],
+                    [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
+                ]
+            ),
+        )
+    await q.answer()
+    context.user_data["mm_stake"] = stake
+    return await choose_goal(update, context, mode="mm")
 
 
 async def stars_menu_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -5218,7 +5258,9 @@ async def choose_goal(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: 
 
     # ---------- PvP-режимы на Lev (mm / friend) ----------
     if mode == "mm":
-        stake = DEFAULT_STAKE_LEV
+        stake = context.user_data.pop("mm_stake", DEFAULT_STAKE_LEV)
+        if stake not in MM_STAKES:
+            stake = DEFAULT_STAKE_LEV
     else:
         # friend — берём пользовательскую ставку
         stake = context.user_data.pop("friend_stake", None)
@@ -5255,15 +5297,15 @@ async def choose_goal(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: 
 
     # матчмейкинг Lev
     if mode == "mm":
-        mm_queue[target].append(mid)
+        mm_queue.setdefault(stake, []).append(mid)  # очередь по ставке
         await q.edit_message_text(
             f"🎯 Вы в очереди (игра на попадание). Ставка: {stake} Lev — спишется, когда найдётся соперник и матч начнётся.\nЖдём соперника…",
             reply_markup=back_to_main_kb(),
         )
         asyncio.create_task(
-            mm_timeout(mid, target, q.from_user.id, stake)
+            mm_timeout(mid, stake, q.from_user.id, stake)
         )
-        await try_matchmaking(target, context)
+        await try_matchmaking(stake, context)
         return
 
     # дуэль по ссылке с произвольной ставкой (Lev, friend)
@@ -5339,7 +5381,7 @@ async def mm_timeout(mid: str, target: int, uid: int, stake: int):
     if not m or m.p2:
         return
     try:
-        mm_queue[target].remove(mid)
+        mm_queue.get(target, []).remove(mid)
     except ValueError:
         pass
     matches.pop(mid, None)
@@ -5401,7 +5443,7 @@ async def announce_start(context: ContextTypes.DEFAULT_TYPE, m: Match):
 
 
 async def try_matchmaking(target: int, context: ContextTypes.DEFAULT_TYPE):
-    q = mm_queue[target]
+    q = mm_queue.setdefault(target, [])  # target здесь — ставка (своя очередь на каждую)
     while len(q) >= 2:
         mid1, mid2 = q.pop(0), q.pop(0)
         m1, m2 = matches.get(mid1), matches.get(mid2)
@@ -7589,6 +7631,7 @@ def build_app():
 
     # Режимы и цель матча
     app.add_handler(CallbackQueryHandler(choose_mode, pattern=r"^mode:(mm|friend|train)$"))
+    app.add_handler(CallbackQueryHandler(mm_stake_btn, pattern=r"^mm_stake:\d+$"))
     app.add_handler(CallbackQueryHandler(choose_goal, pattern=r"^goal:(mm|friend|train):\d+$"))
 
     # Броски
