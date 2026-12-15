@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import urllib.parse
 import logging
 import os
 import secrets
@@ -22,6 +23,7 @@ from telegram import (
     BotCommandScopeAllPrivateChats,
     BotCommandScopeDefault,
     InlineKeyboardButton,
+    LinkPreviewOptions,
     InlineKeyboardMarkup,
     LabeledPrice,
     MenuButtonWebApp,
@@ -5318,12 +5320,29 @@ async def choose_goal(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: 
     }
     me = await context.bot.get_me()
     link = f"https://t.me/{me.username}?start=invite_{token}"
+    share_text = (
+        f"🏀 ПРИГЛАШЕНИЕ НА ИГРУ ({stake} LEV)\n"
+        "Перейдя по этой ссылке, вы сможете принять или отказаться от приглашения 👆"
+    )
+    share_url = (
+        "https://t.me/share/url?url=" + urllib.parse.quote(link, safe="")
+        + "&text=" + urllib.parse.quote(share_text, safe="")
+    )
     await q.edit_message_text(
-        f"🤝 Дуэль на попадание.\n"
-        f"Ставка: {stake} Lev — спишется у обоих, когда друг примет приглашение и матч начнётся.\n\n"
-        f"Отправь другу эту ссылку:\n{link}\n\n"
-        "Как друг подтвердит — матч начнётся.",
-        reply_markup=back_to_main_kb(),
+        f"🤝 <b>Дуэль на попадание — {stake} Lev</b>\n"
+        "Ставка спишется у обоих, когда друг примет приглашение и матч начнётся.\n\n"
+        "Нажми «📨 Отправить приглашение» и выбери друга — или перешли ему это:\n\n"
+        f"<b>🏀 ПРИГЛАШЕНИЕ НА ИГРУ ({stake} LEV)</b>\n"
+        "Перейдя по этой ссылке, вы сможете принять или отказаться от приглашения:\n"
+        f"{link}",
+        parse_mode=ParseMode.HTML,
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
+        reply_markup=InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton("📨 Отправить приглашение", url=share_url)],
+                [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
+            ]
+        ),
     )
     # запомним сообщение со ссылкой — при отмене заменим его, а не пришлём новое
     invites[token]["chat_id"] = q.message.chat_id
