@@ -6738,12 +6738,15 @@ async def rematch_offer_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     try:
-        await context.bot.send_message(
+        # у соперника вместо его итогов матча — одно сообщение с предложением реванша
+        await drop_last_menu(context.bot, opponent_id)
+        offer_msg = await context.bot.send_message(
             opponent_id,
             f"🔁 Реванш!\nНа попадание, ставка {stake} Lev.\n"
             f"Инициатор: {display_name(q.from_user.id)}",
             reply_markup=kb,
         )
+        set_last_menu(opponent_id, offer_msg.message_id)
     except Exception:
         rematch_offers.pop(token, None)
         return await q.answer(
@@ -6840,10 +6843,6 @@ async def rematch_accept(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return await q.edit_message_text("Недостаточно Lev.", reply_markup=back_to_main_kb())
 
-    # кто бросает первым — случайно (честные 50 на 50)
-    if secrets.randbelow(2):
-        p_from, p_to = p_to, p_from
-
     mid = secrets.token_hex(6)
     m = Match(
         match_id=mid,
@@ -6854,33 +6853,18 @@ async def rematch_accept(update: Update, context: ContextTypes.DEFAULT_TYPE):
         p2=p_to,
         score={p_from: 0, p_to: 0},
         throws={p_from: 0, p_to: 0},
-        started=True,
-        turn=p_from,
+        started=False,
         first_throw_done={p_from: False, p_to: False},
         last_turn_change_ts=time.time(),
     )
     matches[mid] = m
-
-    first_name = display_name(p_from)
-
-    await context.bot.send_message(
-        p_from,
-        f"🔥 Реванш начат! На попадание. Ставка {stake} Lev.\n"
-        f"Первый ход: {first_name}",
-        reply_markup=play_controls(mid, first=True),
-    )
-    await context.bot.send_message(
-        p_to,
-        f"🔥 Реванш начат! На попадание. Ставка {stake} Lev.\n"
-        f"Первый ход: {first_name}",
-        reply_markup=back_to_main_kb(),
-    )
-
-    asyncio.create_task(
-        schedule_turn_timeout(mid, p_from, m.last_turn_change_ts, context)
-    )
-
-    await q.edit_message_text("Реванш принят.", reply_markup=back_to_main_kb())
+    # старт как у обычного матча: случайный первый ход, старые сообщения (итоги прошлого
+    # матча, предложение реванша) убираются, кнопка Mini App прячется до конца игры
+    try:
+        await q.message.delete()
+    except Exception:  # noqa: BLE001
+        pass
+    await announce_start(context, m)
 
 
 # ---------- DECLINE REMATCH ----------
@@ -6896,11 +6880,13 @@ async def rematch_decline(update: Update, context: ContextTypes.DEFAULT_TYPE):
     from_id = offer["from"]
 
     try:
-        await context.bot.send_message(
+        await drop_last_menu(context.bot, from_id)
+        note = await context.bot.send_message(
             from_id,
             "Оппонент отказался от реванша.",
             reply_markup=back_to_main_kb(),
         )
+        set_last_menu(from_id, note.message_id)
     except Exception:
         pass
 
