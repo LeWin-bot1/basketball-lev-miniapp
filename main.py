@@ -1237,6 +1237,12 @@ async def private_command_gate(update: Update, context: ContextTypes.DEFAULT_TYP
     (админ-команды пишутся в отдельном чате «LEWIN бот команды»)."""
     msg = update.effective_message
     cmd = ((msg.text or "") if msg else "").split("@")[0].split(" ")[0].lower()
+    if cmd == "/start" and active_match_for(update.effective_user.id):
+        try:
+            await msg.delete()  # во время матча /start ничего не открывает
+        except Exception:  # noqa: BLE001
+            pass
+        raise ApplicationHandlerStop
     if cmd == "/start":
         try:
             await drop_wd_paid_msgs(context.bot, update.effective_user.id)
@@ -3464,6 +3470,10 @@ async def clear_pending_input(update: Update, context: ContextTypes.DEFAULT_TYPE
     """
     q = update.callback_query
     data = (q.data or "") if q else ""
+    # идёт матч — работает только кнопка броска, остальное (меню, старые кнопки) блокируем
+    if q and not data.startswith(("throw:", "wadm_", "pay_ok")) and active_match_for(q.from_user.id):
+        await q.answer("🏀 Идёт матч — сначала доиграй!", show_alert=True)
+        raise ApplicationHandlerStop
     if q and not data.startswith("wdack_"):
         try:
             await drop_wd_paid_msgs(context.bot, q.from_user.id)
@@ -5051,6 +5061,14 @@ async def mode_unavailable(q) -> None:
     )
 
 
+def active_match_for(uid: int) -> Optional[Match]:
+    """Матч, который сейчас идёт у игрока (начат и ещё не завершён)."""
+    for m in matches.values():
+        if m.started and uid in (m.p1, m.p2) and m.mode != "train":
+            return m
+    return None
+
+
 def charge_stakes(m: Match) -> Optional[int]:
     """
     Списать ставку с обоих игроков в момент старта матча.
@@ -5433,6 +5451,13 @@ async def announce_start(context: ContextTypes.DEFAULT_TYPE, m: Match):
     m.turn = m.p1
     m.last_turn_change_ts = time.time()
     first_name = display_name(m.p1)
+    # во время матча никаких меню: убираем старые сообщения с кнопками у обоих игроков
+    for pid in (m.p1, m.p2):
+        if pid and pid != BOT_ID:
+            try:
+                await drop_last_menu(context.bot, pid)
+            except Exception:  # noqa: BLE001
+                pass
 
     if m.mode == "stars":
         stake_text = f"{m.stake} ⭐"
@@ -5453,8 +5478,7 @@ async def announce_start(context: ContextTypes.DEFAULT_TYPE, m: Match):
         await context.bot.send_message(
             m.p2,
             f"🔥 Матч начат! Игра на попадание. Ставка: {stake_text}.\nПервый ход: {first_name}\n"
-            "⏱ На каждый ход даётся 1.5 минуты.",
-            reply_markup=back_to_main_kb(),
+            "⏱ На каждый ход даётся 1.5 минуты.\nЖди свой ход — кнопка броска появится здесь.",
         )
 
     # таймер хода для первого игрока
