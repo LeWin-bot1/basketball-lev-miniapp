@@ -1910,6 +1910,20 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         set_last_menu(chat_id, msg.message_id)
 
 
+async def _reply_clean(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str, **kwargs):
+    """Ответ на ввод игрока без мусора в чате: убираем его сообщение и прошлое меню бота,
+    присылаем одно новое и запоминаем его как текущее."""
+    chat_id = update.effective_chat.id
+    try:
+        await update.message.delete()
+    except Exception:  # noqa: BLE001
+        pass
+    await drop_last_menu(context.bot, chat_id)
+    msg = await context.bot.send_message(chat_id, text, **kwargs)
+    set_last_menu(chat_id, msg.message_id)
+    return msg
+
+
 async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     text = update.message.text.strip()
@@ -1927,13 +1941,13 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             stars_amt = int(text)
         except ValueError:
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "Количество звёзд должно быть целым числом.",
                 reply_markup=back_to_main_kb(),
             )
 
         if stars_amt < STARS_WITHDRAW_MIN:
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 f"Минимальная сумма для вывода Stars: {STARS_WITHDRAW_MIN} ⭐.",
                 reply_markup=back_to_main_kb(),
             )
@@ -1947,7 +1961,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ).fetchone()
         saved_req = row["saved_requisites"] if row else None
         if not is_crypto_requisites(saved_req):
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "‼️ Перед выводом звёзд нужно указать реквизиты в разделе «✏️ Реквизиты».\n\n"
                 "Зайди в меню: «Покупка Lev / Вывод Lev» → «✏️ Реквизиты».",
                 reply_markup=back_to_main_kb(),
@@ -1956,7 +1970,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # проверяем баланс звёзд
         current_stars = get_stars_pending(u.id)
         if current_stars < stars_amt:
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 f"Недостаточно звёзд для вывода.\n"
                 f"Баланс выигранных звёзд: {current_stars} ⭐.",
                 reply_markup=back_to_main_kb(),
@@ -1964,7 +1978,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         # уменьшаем долг (stars_pending)
         if not sub_stars_pending_safe(u.id, stars_amt):
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "Не удалось забронировать звёзды для вывода. Попробуй позже.",
                 reply_markup=back_to_main_kb(),
             )
@@ -1980,7 +1994,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conn.commit()
         conn.close()
 
-        await update.message.reply_text(
+        await _reply_clean(update, context,
             f"⭐ Спасибо! Заявка на вывод звёзд #{swid} создана.\n"
             f"Сумма: {stars_amt} ⭐.\n"
             "После обработки админом звёзды будут отправлены на твой Telegram-аккаунт или по указанным реквизитам.",
@@ -2007,23 +2021,23 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             stake = int(text)
         except ValueError:
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "Сумма Lev должна быть целым числом.",
                 reply_markup=back_to_main_kb(),
             )
         if stake <= 0:
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "Сумма Lev должна быть больше нуля.",
                 reply_markup=back_to_main_kb(),
             )
         if get_lev(u.id) < stake:
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 f"Недостаточно Lev. Текущий баланс: {get_lev(u.id)} Lev.",
                 reply_markup=back_to_main_kb(),
             )
 
         context.user_data["friend_stake"] = stake
-        return await update.message.reply_text(
+        return await _reply_clean(update, context,
             f"Сумма для дуэли: {stake} Lev.\nИгра на попадание. Жми, чтобы создать дуэль:",
             reply_markup=goals_menu("friend"),
         )
@@ -2033,7 +2047,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         req_type = context.user_data.get("await_requisites")
         if req_type != "ton":
             context.user_data.pop("await_requisites", None)
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "Выбери, куда выводить:",
                 reply_markup=requisites_type_kb(),
             )
@@ -2044,7 +2058,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if req_type == "trc20"
                 else "Адрес в сети TON начинается с UQ или EQ и состоит из 48 символов."
             )
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 f"❌ Похоже, адрес неверный. {hint}\nОтправь адрес ещё раз:",
                 reply_markup=InlineKeyboardMarkup(
                     [[InlineKeyboardButton("↩️ Назад", callback_data="requisites_menu")]]
@@ -2053,7 +2067,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         value = f"{REQ_TYPES[req_type][1]}: {addr}"
         set_wallet(u.id, "withdraw", req_type, addr)
         context.user_data.pop("await_requisites", None)
-        return await update.message.reply_text(
+        return await _reply_clean(update, context,
             f"✅ Реквизиты сохранены:\n{value}",
             reply_markup=main_menu(u.id),
         )
@@ -2063,20 +2077,20 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("await_team_name", None)
         name = text[:40].strip()
         if len(name) < 3:
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "Название команды должно быть от 3 символов.",
                 reply_markup=back_to_main_kb(),
             )
 
         # только латиница, цифры и подчёркивание
         if not all(ch.isascii() and (ch.isalnum() or ch == "_") for ch in name):
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "Название команды может содержать только латинские буквы, цифры и подчёркивание.",
                 reply_markup=back_to_main_kb(),
             )
 
         if get_user_team(u.id):
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "У тебя уже есть команда.",
                 reply_markup=back_to_main_kb(),
             )
@@ -2084,7 +2098,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         cur = conn.execute("SELECT id FROM teams WHERE name=?", (name,))
         if cur.fetchone():
             conn.close()
-            return await update.message.reply_text(
+            return await _reply_clean(update, context,
                 "Команда с таким названием уже существует. Выбери другое.",
                 reply_markup=back_to_main_kb(),
             )
@@ -2102,7 +2116,7 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conn.close()
         
         # Предлагаем пригласить друзей
-        return await update.message.reply_text(
+        return await _reply_clean(update, context,
             f"✅ <b>Команда «{name}» создана!</b>\n\n"
             f"👤 Ты — создатель и первый участник команды.\n"
             f"👥 Можно пригласить ещё 2 игроков.\n\n"
