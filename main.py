@@ -26,6 +26,8 @@ from telegram import (
     LinkPreviewOptions,
     InlineKeyboardMarkup,
     LabeledPrice,
+    MenuButtonCommands,
+    MenuButtonDefault,
     MenuButtonWebApp,
     Message,
     Update,
@@ -684,7 +686,33 @@ class Match:
     pending_hit: Optional[int] = None
 
 
-matches: Dict[str, Match] = {}
+class _MatchStore(dict):
+    """Словарь матчей: когда начатый матч убирают (матч окончен любым способом) —
+    возвращаем игрокам кнопку Mini App, спрятанную на время матча."""
+
+    def pop(self, key, *default):
+        m = super().pop(key, *default)
+        if isinstance(m, Match) and m.started and APP is not None:
+            for pid in (m.p1, m.p2):
+                if pid and pid != BOT_ID:
+                    try:
+                        asyncio.get_running_loop().create_task(set_match_menu(APP.bot, pid, hidden=False))
+                    except RuntimeError:
+                        pass
+        return m
+
+
+async def set_match_menu(bot, uid: int, *, hidden: bool) -> None:
+    """На время матча прячем кнопку Mini App в чате игрока (остаётся обычное меню команд)."""
+    try:
+        await bot.set_chat_menu_button(
+            chat_id=uid, menu_button=MenuButtonCommands() if hidden else MenuButtonDefault()
+        )
+    except Exception as e:  # noqa: BLE001
+        logging.warning("set_chat_menu_button failed for %s: %s", uid, e)
+
+
+matches: Dict[str, Match] = _MatchStore()
 
 # обычный матчмейкинг на Lev
 mm_queue: Dict[int, List[str]] = {GAME_TARGET: [], 6: [], 9: [], 18: []}
@@ -1244,6 +1272,7 @@ async def private_command_gate(update: Update, context: ContextTypes.DEFAULT_TYP
             pass
         raise ApplicationHandlerStop
     if cmd == "/start":
+        await set_match_menu(context.bot, update.effective_user.id, hidden=False)
         try:
             await drop_wd_paid_msgs(context.bot, update.effective_user.id)
         except Exception:  # noqa: BLE001
@@ -5452,12 +5481,14 @@ async def announce_start(context: ContextTypes.DEFAULT_TYPE, m: Match):
     m.last_turn_change_ts = time.time()
     first_name = display_name(m.p1)
     # во время матча никаких меню: убираем старые сообщения с кнопками у обоих игроков
+    # и прячем кнопку Mini App (вернётся, когда матч закончится)
     for pid in (m.p1, m.p2):
         if pid and pid != BOT_ID:
             try:
                 await drop_last_menu(context.bot, pid)
             except Exception:  # noqa: BLE001
                 pass
+            await set_match_menu(context.bot, pid, hidden=True)
 
     if m.mode == "stars":
         stake_text = f"{m.stake} ⭐"
