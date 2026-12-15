@@ -1388,7 +1388,9 @@ async def cmd_setwdchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         f"✅ Готово! Все новые заявки на вывод будут приходить {where}.\n"
         "Нажимать кнопки «Выплатить / Отклонить» можешь только ты.\n"
-        "Вернуть в личку: /setwdchat off"
+        "Вернуть в личку: /setwdchat off\n\n"
+        f"ID чата (для WD_CHAT_ID на Render): <code>{chat.id}</code>",
+        parse_mode=ParseMode.HTML,
     )
 
 
