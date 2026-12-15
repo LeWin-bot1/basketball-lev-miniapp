@@ -6746,9 +6746,26 @@ async def invite_accept(update: Update, context: ContextTypes.DEFAULT_TYPE):
     m.p2 = opponent_id
     short = charge_stakes(m)
     if short == opponent_id:
+        # у друга не хватает Lev: ссылка больше не действует, создателю — сообщение.
+        # Ставки ни у кого не списаны (charge_stakes вернул всё обратно).
         m.p2 = None
+        invites.pop(token, None)
+        matches.pop(mid, None)
+        try:
+            await drop_last_menu(context.bot, creator_id)
+            note = await context.bot.send_message(
+                creator_id,
+                f"❗ У вашего соперника {display_name(opponent_id)} недостаточно Lev на балансе "
+                f"(нужно {stake} Lev).\nДуэль отменена, ссылка больше не действует. "
+                "Твои Lev не списывались.",
+                reply_markup=back_to_main_kb(),
+            )
+            set_last_menu(creator_id, note.message_id)
+        except Exception:  # noqa: BLE001
+            pass
         return await q.edit_message_text(
-            f"Недостаточно Lev для участия. Нужно {stake} Lev, у тебя {get_lev(opponent_id)}.",
+            f"Недостаточно Lev для участия. Нужно {stake} Lev, у тебя {get_lev(opponent_id)}.\n"
+            "Приглашение отменено.",
             reply_markup=InlineKeyboardMarkup(
                 [
                     [InlineKeyboardButton("💸 Пополнить Lev", callback_data="shop")],
