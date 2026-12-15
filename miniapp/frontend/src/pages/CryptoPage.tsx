@@ -8,7 +8,7 @@ import { useLoad } from '../hooks/useLoad';
 import { Chip, ErrorBox, Loader, PageTitle, fmtLev, haptic } from '../components/ui';
 
 // Пополнение — только звёздами (правила Telegram для цифровых товаров).
-// Вывод — в TON (GRAM): через @CryptoBot или на свой кошелёк. Вывод звёздами — в чате с ботом.
+// Вывод — в GRAM (TON): через @CryptoBot или на свой кошелёк. Вывод звёздами — в чате с ботом.
 
 type Tab = 'deposit' | 'withdraw';
 
@@ -133,7 +133,7 @@ function Deposit({ cfg, onPaid }: { cfg: CryptoConfig; onPaid: () => void }) {
   );
 }
 
-/* ---------------- Вывод: звёзды или TON (GRAM) ---------------- */
+/* ---------------- Вывод: звёзды или GRAM (TON) ---------------- */
 
 const TG_USERNAME = /^(?:https?:\/\/)?(?:t\.me\/)?@?[A-Za-z][A-Za-z0-9_]{3,31}\/?$/;
 
@@ -421,7 +421,7 @@ export default function CryptoPage() {
           <span className="text-right font-semibold text-rose-300">−{data.rates_out?.TON ?? '—'} Lev</span>
         </div>
         <p className="border-t border-white/[0.06] px-4 py-2 text-[11px] text-ink-400">
-          Покупка Lev — за звёзды. Вывод — в TON (GRAM).
+          ⭐ Пополнение — Telegram Stars. 💎 Вывод — GRAM (TON).
         </p>
       </div>
 
@@ -437,7 +437,7 @@ export default function CryptoPage() {
 
       <p className="mt-5 px-1 text-center text-[11px] text-ink-400">
         <ArrowDownLeft size={11} className="mr-1 inline" />
-        Вывод — в TON (GRAM): в @CryptoBot или на свой кошелёк.
+        Вывод — в GRAM (TON): в @CryptoBot или на свой кошелёк.
       </p>
     </div>
   );

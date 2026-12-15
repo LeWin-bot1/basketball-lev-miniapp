@@ -22,7 +22,7 @@ const META: Record<'stars' | 'ton' | 'cryptobot', { icon: string; title: string;
   },
   ton: {
     icon: '💎',
-    title: 'TON (GRAM) · свой кошелёк',
+    title: 'GRAM (TON) · свой кошелёк',
     placeholder: 'UQ… или EQ…',
     hint: 'Tonkeeper, Telegram Wallet и др. Адрес начинается с UQ или EQ, 48 символов.',
   },
@@ -30,7 +30,7 @@ const META: Record<'stars' | 'ton' | 'cryptobot', { icon: string; title: string;
     icon: '🤖',
     title: 'Аккаунт @CryptoBot',
     placeholder: '',
-    hint: 'TON (GRAM) приходит прямо на твой Telegram, без адреса и комиссии сети.',
+    hint: 'GRAM (TON) приходит прямо на твой Telegram, без адреса и комиссии сети.',
   },
 };
 
@@ -209,7 +209,7 @@ export default function RequisitesPage() {
       <PageTitle icon={<KeyRound size={22} />} title="Реквизиты" />
 
       <p className="mb-4 px-1 text-xs leading-relaxed text-ink-400">
-        Куда отправлять выигрыш в TON (GRAM): на кошелёк или в @CryptoBot. При выводе бот сразу возьмёт данные отсюда.
+        Куда отправлять выигрыш в GRAM (TON): на кошелёк или в @CryptoBot. При выводе бот сразу возьмёт данные отсюда.
       </p>
 
       <div className="space-y-3">

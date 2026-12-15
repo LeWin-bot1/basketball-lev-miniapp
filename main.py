@@ -818,11 +818,11 @@ def pop_menu(context: ContextTypes.DEFAULT_TYPE) -> str | None:
 # Тип -> (подпись кнопки, префикс в сохранённой строке)
 REQ_TYPES = {
     "trc20": ("💵 USDT · TRC20 (Tron)", "USDT-TRC20"),
-    "ton": ("💎 TON (GRAM) · свой кошелёк", "TON"),
+    "ton": ("💎 GRAM (TON) · свой кошелёк", "TON"),
     "cryptobot": ("🤖 Аккаунт @CryptoBot", "CRYPTOBOT"),
 }
 CRYPTO_REQ_PREFIXES = tuple(f"{pref}:" for _lbl, pref in REQ_TYPES.values())
-# По правилам Telegram крипта в ботах — только в сети TON (GRAM). TRC20 оставлен
+# По правилам Telegram крипта в ботах — только в сети GRAM (TON). TRC20 оставлен
 # в REQ_TYPES лишь для чтения старых данных, в меню его больше нет.
 ACTIVE_REQ_TYPES = ("ton", "cryptobot")
 
@@ -1005,7 +1005,7 @@ def requisites_type_kb(cancel_cb: str = "menu") -> InlineKeyboardMarkup:
 def need_requisites_text(reason: str) -> str:
     return (
         f"‼️ {reason}\n\n"
-        "Укажи кошелёк TON (GRAM) в Mini App — или просто подключи "
+        "Укажи кошелёк GRAM (TON) в Mini App — или просто подключи "
         "свой аккаунт @CryptoBot (без адреса)."
     )
 
@@ -1490,7 +1490,7 @@ async def stars_money_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (
         f"⭐ Выигранные звёзды (долг бота): {stars_pending}\n\n"
         "Чтобы вывести звёзды, можно использовать кнопку ниже.\n"
-        "⚠️ Перед выводом обязательно укажи крипто-реквизиты в «✏️ Реквизиты»."
+        "⚠️ Перед выводом укажи реквизиты для GRAM (TON) в «🔐 Реквизиты»."
     )
 
     kb = [
@@ -1606,7 +1606,7 @@ WITHDRAW_MIN = 100          # Lev
 STARS_WITHDRAW_MIN = 1      # минимальное количество Stars для заявки
 
 WITHDRAW_NOTE = (
-    "Вывод — в TON (GRAM). Реквизиты для TON:\n"
+    "⭐ Пополнение — Telegram Stars. 💎 Вывод — GRAM (TON). Реквизиты для вывода:\n"
     "1) Кошелёк в сети TON — адрес начинается с UQ или EQ\n"
     "2) Аккаунт @CryptoBot — выплата прямо на твой Telegram\n\n"
     "⚠️ Проверь адрес и сеть: перевод на неверный адрес вернуть нельзя."
@@ -1714,9 +1714,9 @@ async def cmd_rules(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "📜 <b>Правила Basketball Lev</b>\n\n"
         "‼️ <b>Очень важно</b>\n"
         "Чтобы играть и выводить Lev, ОБЯЗАТЕЛЬНО укажи реквизиты для вывода "
-        "(кошелёк TON (GRAM) или @CryptoBot) в разделе «🔐 Реквизиты».\n"
+        "(кошелёк GRAM (TON) или @CryptoBot) в разделе «🔐 Реквизиты».\n"
         "Без сохранённых реквизитов бот не допустит до игр с другими игроками.\n\n"
-        "💸 Пополнение Lev — звёздами ⭐. Вывод — в TON (GRAM).\n\n"
+        "⭐ Пополнение — Telegram Stars. 💎 Вывод — GRAM (TON).\n\n"
         "🎯 <b>Как идёт игра</b>\n"
         "• Игра идёт <b>на попадание</b>, очков нет.\n"
         "• Игроки бросают мяч 🏀 по очереди.\n"
@@ -1806,9 +1806,9 @@ async def rules_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "📜 <b>Правила Basketball Lev</b>\n\n"
         "‼️ <b>Очень важно</b>\n"
         "Чтобы играть и выводить Lev, ОБЯЗАТЕЛЬНО укажи реквизиты для вывода "
-        "(кошелёк TON (GRAM) или @CryptoBot) в разделе «🔐 Реквизиты».\n"
+        "(кошелёк GRAM (TON) или @CryptoBot) в разделе «🔐 Реквизиты».\n"
         "Без сохранённых реквизитов бот не допустит до игр с другими игроками.\n\n"
-        "💸 Пополнение Lev — звёздами ⭐. Вывод — в TON (GRAM).\n\n"
+        "⭐ Пополнение — Telegram Stars. 💎 Вывод — GRAM (TON).\n\n"
         "🎯 <b>Как идёт игра</b>\n"
         "• Игра идёт <b>на попадание</b>, очков нет.\n"
         "• Игроки бросают мяч 🏀 по очереди.\n"
@@ -1876,7 +1876,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "⚔️ Вызывай друзей или находи соперника за секунды\n"
             "💰 <b>Зарабатывай реальные деньги</b> в каждой дуэли\n"
             "🏆 Участвуй в турнирах и выигрывай <b>эксклюзивные призы</b>\n"
-            "💎 Выводи выигрыш в TON (GRAM)\n\n"
+            "⭐ Пополнение — Telegram Stars\n"
+            "💎 Вывод выигрыша — GRAM (TON)\n\n"
             "👇 <b>Жми «Старт» — первая дуэль уже ждёт!</b>"
         )
 
@@ -2962,13 +2963,13 @@ async def create_withdrawal(u, method: str, lev_amt: int, asset: Optional[str] =
     u — объект с полями id и username. Для звёзд: stars — сколько ⭐, address — @username.
     """
     if method == "stars":
-        raise ValueError("Вывод звёздами отключён. Выведи Lev в TON (GRAM).")
+        raise ValueError("Вывод звёздами отключён. Выведи Lev в GRAM (TON).")
     if method not in WD_METHODS:
         raise ValueError("Неизвестный способ вывода")
     if method == "cryptobot":
         if not CRYPTO_PAY_TOKEN:
             raise ValueError("Вывод в CryptoBot временно недоступен")
-        asset = "TON"  # крипта в ботах — только в сети TON (GRAM)
+        asset = "TON"  # крипта в ботах — только в сети GRAM (TON)
         dest = f"CRYPTOBOT tg_id {u.id}"
         if "cryptobot" not in get_wallets(u.id, "withdraw"):
             set_wallet(u.id, "withdraw", "cryptobot", cryptobot_value(u))
@@ -3334,11 +3335,7 @@ async def successful_payment(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     instruction = (
         "Спасибо за покупку! 🎉\n\n"
-        "Как вывести Lev:\n"
-        "1) Сохраните крипто-реквизиты в «✏️ Реквизиты».\n"
-        "2) Создайте заявку командой: <code>/withdraw &lt;Lev&gt;</code>.\n"
-        "3) Админ отправит криптовалюту на ваши реквизиты в порядке очереди.\n"
-        "4) Статус заявки — в разделе «Покупка Lev / Вывод Lev» → «История вывода Lev»."
+        "Вывод Lev — в 💎 GRAM (TON): «🏦 Вывести» в главном меню."
     )
 
     await send_photo_best_effort(
@@ -3367,7 +3364,7 @@ WD_METHODS = {
     "cryptobot": "🤖 GRAM в @CryptoBot — моментально",
     "ton": "💎 GRAM на свой кошелёк — в течение 3 часов",
 }
-WD_METHOD_SHORT = {"cryptobot": "CryptoBot", "trc20": "USDT TRC20", "ton": "TON-кошелёк",
+WD_METHOD_SHORT = {"cryptobot": "CryptoBot · GRAM", "trc20": "USDT TRC20", "ton": "GRAM-кошелёк",
                    "stars": "Звёзды (Fragment)"}
 WD_DECIMALS = {"USDT": 2, "TON": 3}
 
@@ -3394,7 +3391,7 @@ def lev_to_crypto(lev: int, asset: str, method: Optional[str] = None) -> str:
 
 
 def withdraw_menu_kb() -> InlineKeyboardMarkup:
-    wa = crypto_webapp_btn("withdraw&m=ton", "💎 TON (GRAM)")
+    wa = crypto_webapp_btn("withdraw&m=ton", "💎 GRAM (TON)")
     if wa:
         # крипта оформляется во вкладке «Пополнение / вывод» Mini App
         rows = [[wa]]
@@ -4286,7 +4283,7 @@ async def requisites_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     push_menu(context, "requisites_menu")
 
     uid = q.from_user.id
-    names = {"stars": "⭐ Звёзды (аккаунт)", "ton": "TON (GRAM)", "cryptobot": "@CryptoBot"}
+    names = {"stars": "⭐ Звёзды (аккаунт)", "ton": "GRAM (TON)", "cryptobot": "@CryptoBot"}
 
     def block(purpose: str) -> str:
         w = get_wallets(uid, purpose)
@@ -7378,6 +7375,15 @@ async def post_init(application) -> None:
                 logging.info("Bot description updated")
     except Exception as e:
         logging.warning("Failed to set bot description: %s", e)
+    try:
+        sd_file = BASE_DIR / "BOT_SHORT_DESCRIPTION.txt"
+        if sd_file.is_file():
+            sd = sd_file.read_text(encoding="utf-8").strip()[:120]
+            cur = await application.bot.get_my_short_description()
+            if sd and (cur.short_description or "").strip() != sd:
+                await application.bot.set_my_short_description(short_description=sd)
+    except Exception as e:
+        logging.warning("Failed to set short description: %s", e)
     if MINIAPP_URL:
         try:
             await application.bot.set_chat_menu_button(

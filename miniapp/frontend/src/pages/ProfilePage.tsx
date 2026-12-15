@@ -168,7 +168,7 @@ export default function ProfilePage() {
         <div className="card divide-y divide-white/[0.05]">
           {(
             [
-              ['ton', '💎', 'TON (GRAM)'],
+              ['ton', '💎', 'GRAM (TON)'],
               ['cryptobot', '🤖', 'CryptoBot · TON'],
             ] as const
           ).map(([key, icon, name]) => {

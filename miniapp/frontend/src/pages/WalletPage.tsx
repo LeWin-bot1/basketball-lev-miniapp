@@ -27,7 +27,7 @@ const mockWallet: Wallet = {
 };
 
 const METHOD_ICON: Record<string, string> = { stars: '⭐', usdt: '💵', ton: '💎', rub: '💳', cryptobot: '🤖', trc20: '💵' };
-const WD_METHOD: Record<string, string> = { cryptobot: 'CryptoBot · TON', trc20: 'USDT · TRC20', ton: 'TON-кошелёк', stars: 'Звёзды' };
+const WD_METHOD: Record<string, string> = { cryptobot: 'CryptoBot · GRAM', trc20: 'USDT · TRC20', ton: 'GRAM-кошелёк', stars: 'Звёзды' };
 
 function depositStatus(d: Deposit) {
   if (d.status === 'paid') return <Chip tone="ok">Зачислено</Chip>;
@@ -166,7 +166,7 @@ export default function WalletPage() {
             <ArrowUpRight size={16} /> Вывести
           </button>
         </div>
-        <p className="mt-2 text-center text-[11px] text-ink-400">Пополнение — звёздами. Вывод — в TON (GRAM) во вкладке «Пополнение / вывод».</p>
+        <p className="mt-2 text-center text-[11px] text-ink-400">⭐ Пополнение — Telegram Stars. 💎 Вывод — GRAM (TON) во вкладке «Пополнение / вывод».</p>
       </div>
 
       {/* Вкладки */}
@@ -190,7 +190,7 @@ export default function WalletPage() {
             {w.deposits.map((d) => <DepositRow key={d.id} d={d} />)}
           </div>
         ) : (
-          <Empty emoji="💸" text="Пополнений пока нет. Пополнить Lev можно звёздами." />
+          <Empty emoji="💸" text="Пополнений пока нет. Пополнить Lev можно ⭐ Telegram Stars." />
         ))}
 
       {tab === 'withdrawals' &&
@@ -199,7 +199,7 @@ export default function WalletPage() {
             {w.withdrawals.map((x) => <WithdrawalRow key={x.id} w={x} />)}
           </div>
         ) : (
-          <Empty emoji="🏦" text="Выводов пока нет. Вывести Lev можно в TON (GRAM)." />
+          <Empty emoji="🏦" text="Выводов пока нет. Вывести Lev можно в 💎 GRAM (TON)." />
         ))}
 
       <button
