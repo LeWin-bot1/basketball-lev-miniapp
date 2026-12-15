@@ -5269,6 +5269,9 @@ async def choose_goal(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: 
         "Как друг подтвердит — матч начнётся.",
         reply_markup=back_to_main_kb(),
     )
+    # запомним сообщение со ссылкой — при отмене заменим его, а не пришлём новое
+    invites[token]["chat_id"] = q.message.chat_id
+    invites[token]["message_id"] = q.message.message_id
 
 
 async def stars_join(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -5633,6 +5636,21 @@ async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYP
                     "Нельзя принять собственный инвайт.",
                     reply_markup=menu_kb(),
                 )
+
+            ensure_player(u)
+            if get_lev(u.id) < stake:
+                # сразу отказ: не хватает Lev — без кнопок «согласиться/отказаться»
+                await cancel_invite_no_lev(context.bot, token, offer, u.id)
+                chat_id = update.effective_chat.id
+                await drop_last_menu(context.bot, chat_id)
+                msg = await update.message.reply_text(
+                    f"❌ Недостаточно Lev для дуэли с {display_name(creator_id)}.\n"
+                    f"Ставка: {stake} Lev, у тебя на балансе: {get_lev(u.id)} Lev.\n"
+                    "Приглашение отменено. Пополни баланс и попроси новую ссылку.",
+                    reply_markup=_no_lev_kb(),
+                )
+                set_last_menu(chat_id, msg.message_id)
+                return
 
             creator_name = display_name(creator_id)
             text = (
@@ -6719,6 +6737,44 @@ async def rematch_decline(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ---------- INVITE ACCEPT ----------
+async def cancel_invite_no_lev(bot, token: str, offer: dict, opponent_id: int) -> None:
+    """У друга не хватает Lev: ссылка перестаёт работать, сообщение со ссылкой у создателя
+    заменяется на «ссылка больше не активна» (новое сообщение не присылаем)."""
+    invites.pop(token, None)
+    matches.pop(offer.get("match_id"), None)
+    creator_id = offer["creator_id"]
+    text = (
+        f"❗ Ссылка больше не активна: у соперника {display_name(opponent_id)} "
+        f"недостаточно Lev на балансе (нужно {offer['stake']} Lev).\n"
+        "Дуэль отменена, твои Lev не списывались."
+    )
+    chat_id, mid = offer.get("chat_id"), offer.get("message_id")
+    if chat_id and mid:
+        try:
+            await bot.edit_message_text(
+                chat_id=chat_id, message_id=mid, text=text, reply_markup=back_to_main_kb()
+            )
+            set_last_menu(chat_id, mid)
+            return
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        await drop_last_menu(bot, creator_id)
+        note = await bot.send_message(creator_id, text, reply_markup=back_to_main_kb())
+        set_last_menu(creator_id, note.message_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _no_lev_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("💸 Пополнить Lev", callback_data="shop")],
+            [InlineKeyboardButton("🏠 В главное меню", callback_data="menu")],
+        ]
+    )
+
+
 async def invite_accept(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
@@ -6749,29 +6805,11 @@ async def invite_accept(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # у друга не хватает Lev: ссылка больше не действует, создателю — сообщение.
         # Ставки ни у кого не списаны (charge_stakes вернул всё обратно).
         m.p2 = None
-        invites.pop(token, None)
-        matches.pop(mid, None)
-        try:
-            await drop_last_menu(context.bot, creator_id)
-            note = await context.bot.send_message(
-                creator_id,
-                f"❗ У вашего соперника {display_name(opponent_id)} недостаточно Lev на балансе "
-                f"(нужно {stake} Lev).\nДуэль отменена, ссылка больше не действует. "
-                "Твои Lev не списывались.",
-                reply_markup=back_to_main_kb(),
-            )
-            set_last_menu(creator_id, note.message_id)
-        except Exception:  # noqa: BLE001
-            pass
+        await cancel_invite_no_lev(context.bot, token, offer, opponent_id)
         return await q.edit_message_text(
-            f"Недостаточно Lev для участия. Нужно {stake} Lev, у тебя {get_lev(opponent_id)}.\n"
+            f"❌ Недостаточно Lev для дуэли. Нужно {stake} Lev, у тебя {get_lev(opponent_id)}.\n"
             "Приглашение отменено.",
-            reply_markup=InlineKeyboardMarkup(
-                [
-                    [InlineKeyboardButton("💸 Пополнить Lev", callback_data="shop")],
-                    [InlineKeyboardButton("🏠 В главное меню", callback_data="menu")],
-                ]
-            ),
+            reply_markup=_no_lev_kb(),
         )
     if short == creator_id:
         m.p2 = None
