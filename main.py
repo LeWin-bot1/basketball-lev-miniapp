@@ -698,6 +698,8 @@ stars_credit: Dict[int, int] = defaultdict(int)
 
 # token -> {"creator_id": int, "target": int, "stake": int, "match_id": str}
 invites: Dict[str, Dict[str, int]] = {}
+# закрытые приглашения: token -> почему ссылка больше не работает (для того, кто перейдёт по ней)
+invite_closed: Dict[str, str] = {}
 rematch_offers: Dict[str, Dict] = {}               # token -> {from,to,target,stake,mode}
 team_invites: Dict[str, int] = {}                  # token -> team_id
 
@@ -5340,7 +5342,7 @@ async def choose_goal(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: 
         reply_markup=InlineKeyboardMarkup(
             [
                 [InlineKeyboardButton("📨 Отправить приглашение", url=share_url)],
-                [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
+                [InlineKeyboardButton("❌ Отменить приглашение", callback_data=f"invite_cancel:{token}")],
             ]
         ),
     )
@@ -5708,7 +5710,7 @@ async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYP
             offer = invites.get(token)
             if not offer:
                 return await _start_reply(update, context,
-                    "Инвайт не найден или устарел.",
+                    invite_closed.get(token, "❌ Приглашение не найдено или больше не действует."),
                     reply_markup=menu_kb(),
                 )
 
@@ -6820,11 +6822,31 @@ async def rematch_decline(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ---------- INVITE ACCEPT ----------
+async def invite_cancel_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Создатель отменил приглашение: ссылка сразу перестаёт работать."""
+    q = update.callback_query
+    token = q.data.split(":", 1)[1]
+    offer = invites.get(token)
+    if offer and offer["creator_id"] != q.from_user.id:
+        return await q.answer()
+    await q.answer("Приглашение отменено")
+    if offer:
+        invites.pop(token, None)
+        matches.pop(offer.get("match_id"), None)
+        invite_closed[token] = f"❌ {display_name(offer['creator_id'])} отменил приглашение."
+    await delete_and_send_new(
+        q,
+        "❌ Приглашение отменено. Ссылка больше не действует.\nТвои Lev остались на балансе.",
+        reply_markup=back_to_main_kb(),
+    )
+
+
 async def cancel_invite_no_lev(bot, token: str, offer: dict, opponent_id: int) -> None:
     """У друга не хватает Lev: ссылка перестаёт работать, сообщение со ссылкой у создателя
     заменяется на «ссылка больше не активна» (новое сообщение не присылаем)."""
     invites.pop(token, None)
     matches.pop(offer.get("match_id"), None)
+    invite_closed[token] = "❌ Это приглашение больше не действует."
     creator_id = offer["creator_id"]
     text = (
         f"❗ Ссылка больше не активна: у соперника {display_name(opponent_id)} "
@@ -6865,7 +6887,9 @@ async def invite_accept(update: Update, context: ContextTypes.DEFAULT_TYPE):
     offer = invites.get(token)
 
     if not offer:
-        return await q.edit_message_text("Инвайт неактуален.", reply_markup=back_to_main_kb())
+        return await q.edit_message_text(
+            invite_closed.get(token, "❌ Приглашение больше не действует."), reply_markup=back_to_main_kb()
+        )
 
     creator_id = offer["creator_id"]
     target = offer["target"]
@@ -6917,8 +6941,18 @@ async def invite_accept(update: Update, context: ContextTypes.DEFAULT_TYPE):
     m.first_throw_done[opponent_id] = False
 
     invites.pop(token, None)
+    invite_closed[token] = "❌ Это приглашение уже принято — матч идёт."
+    # у создателя сообщение со ссылкой больше не нужно — заменяем его
+    if offer.get("chat_id") and offer.get("message_id"):
+        try:
+            await context.bot.edit_message_text(
+                chat_id=offer["chat_id"], message_id=offer["message_id"],
+                text=f"✅ {display_name(opponent_id)} принял приглашение — матч начинается! Ставка {stake} Lev списана.",
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
-    await q.edit_message_text("Вы приняли приглашение. Матч начинается!", reply_markup=back_to_main_kb())
+    await q.edit_message_text("Вы приняли приглашение. Матч начинается!")
     await announce_start(context, m)
 
 
@@ -6932,14 +6966,28 @@ async def invite_decline(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if offer:
         mid = offer["match_id"]
         matches.pop(mid, None)
-        try:
-            await context.bot.send_message(
-                offer["creator_id"],
-                "Оппонент отказался от дуэли. Ставка не списывалась.",
-                reply_markup=back_to_main_kb(),
-            )
-        except Exception:
-            pass
+        invite_closed[token] = "❌ Это приглашение больше не действует."
+        text = (
+            f"❌ {display_name(q.from_user.id)} отказался от дуэли. Ссылка больше не действует.\n"
+            "Твои Lev остались на балансе."
+        )
+        done = False
+        if offer.get("chat_id") and offer.get("message_id"):
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=offer["chat_id"], message_id=offer["message_id"],
+                    text=text, reply_markup=back_to_main_kb(),
+                )
+                done = True
+            except Exception:  # noqa: BLE001
+                pass
+        if not done:
+            try:
+                await drop_last_menu(context.bot, offer["creator_id"])
+                note = await context.bot.send_message(offer["creator_id"], text, reply_markup=back_to_main_kb())
+                set_last_menu(offer["creator_id"], note.message_id)
+            except Exception:  # noqa: BLE001
+                pass
 
     await q.edit_message_text("Вы отказались от дуэли.", reply_markup=back_to_main_kb())
 # -------------------- TEAMS & TOURNAMENTS --------------------
@@ -7659,6 +7707,7 @@ def build_app():
     # Режимы и цель матча
     app.add_handler(CallbackQueryHandler(choose_mode, pattern=r"^mode:(mm|friend|train)$"))
     app.add_handler(CallbackQueryHandler(mm_stake_btn, pattern=r"^mm_stake:\d+$"))
+    app.add_handler(CallbackQueryHandler(invite_cancel_btn, pattern=r"^invite_cancel:"))
     app.add_handler(CallbackQueryHandler(choose_goal, pattern=r"^goal:(mm|friend|train):\d+$"))
 
     # Броски
