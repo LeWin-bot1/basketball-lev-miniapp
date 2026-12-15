@@ -190,11 +190,16 @@ async def sweep_old_messages(bot, chat_id: int, before_id: int, depth: int = 60,
                 await bot.delete_message(chat_id, mid)
             except Exception:
                 pass
+    # старше 48 часов удалить нельзя — делаем такие сообщения бота пустыми и без кнопок
+    # (сообщения игрока Telegram редактировать не даёт — их просто пропускаем)
     for mid in range(before_id - 1, max(0, before_id - 1 - unbutton), -1):
         try:
-            await bot.edit_message_reply_markup(chat_id=chat_id, message_id=mid, reply_markup=None)
+            await bot.edit_message_text(chat_id=chat_id, message_id=mid, text=BLANK_TEXT)
         except Exception:
-            pass
+            try:
+                await bot.edit_message_reply_markup(chat_id=chat_id, message_id=mid, reply_markup=None)
+            except Exception:
+                pass
 
 
 BLANK_TEXT = "\u3164"  # Hangul Filler — выглядит как пустое сообщение
@@ -2112,10 +2117,18 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
     # лишний текст вне операций — молча убираем, чат остаётся чистым
+    chat_id = update.effective_chat.id
     try:
         await update.message.delete()
     except Exception:
         pass
+    user_input_msgs.pop(chat_id, None)
+    # бот перезапускался и забыл, какое меню текущее (например, игрок вводил сумму,
+    # а бот в это время обновился) — убираем старые сообщения и показываем одно меню
+    if not _has_known_menu(chat_id):
+        await sweep_old_messages(context.bot, chat_id, update.message.message_id)
+        msg = await context.bot.send_message(chat_id, "Главное меню:", reply_markup=main_menu(u.id))
+        set_last_menu(chat_id, msg.message_id)
 
 
 # -------------------- MENU: BACK --------------------
