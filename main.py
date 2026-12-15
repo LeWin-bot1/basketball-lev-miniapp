@@ -702,6 +702,24 @@ class _MatchStore(dict):
         return m
 
 
+async def clear_match_chat(bot, m: "Match", uid: int, result_mid: int) -> None:
+    """Удалить у игрока все сообщения матча (броски, ходы, счёт) — от «Матч начат» до итогов."""
+    start = (getattr(m, "start_msg", None) or {}).get(uid)
+    if start:
+        ids = list(range(start, result_mid))
+        for i in range(0, len(ids), 100):
+            chunk = ids[i:i + 100]
+            try:
+                await bot.delete_messages(uid, chunk)
+            except Exception:  # noqa: BLE001
+                for mid in chunk:
+                    try:
+                        await bot.delete_message(uid, mid)
+                    except Exception:  # noqa: BLE001
+                        pass
+    set_last_menu(uid, result_mid)
+
+
 async def set_match_menu(bot, uid: int, *, hidden: bool) -> None:
     """На время матча прячем кнопку Mini App в чате игрока (остаётся обычное меню команд)."""
     try:
@@ -5495,22 +5513,26 @@ async def announce_start(context: ContextTypes.DEFAULT_TYPE, m: Match):
     else:
         stake_text = f"{m.stake} Lev"
 
-    await context.bot.send_message(
+    m.start_msg = {}
+    first_msg = await context.bot.send_message(
         m.p1,
         f"🔥 Матч начат! Игра на попадание. Ставка: {stake_text}.\nПервый ход: {first_name}\n"
         f"Это ваш 1-й бросок.\n\n"
         "⏱ На каждый ход даётся 1.5 минуты. Не успеешь — тех.поражение по времени.",
         reply_markup=play_controls(m.match_id, first=True),
     )
+    m.start_msg[m.p1] = first_msg.message_id
     if m.p2:
         m.score.setdefault(m.p2, 0)
         m.throws.setdefault(m.p2, 0)
         m.first_throw_done.setdefault(m.p2, False)
-        await context.bot.send_message(
+        second_msg = await context.bot.send_message(
             m.p2,
             f"🔥 Матч начат! Игра на попадание. Ставка: {stake_text}.\nПервый ход: {first_name}\n"
             "⏱ На каждый ход даётся 1.5 минуты.\nЖди свой ход — кнопка броска появится здесь.",
         )
+        if m.p2 != BOT_ID:
+            m.start_msg[m.p2] = second_msg.message_id
 
     # таймер хода для первого игрока
     asyncio.create_task(
@@ -6132,9 +6154,12 @@ async def finish_match(m: Match, winner_id: int, context: ContextTypes.DEFAULT_T
 
     async def safe_send(uid: int, text: str, reply_markup=None):
         try:
-            await context.bot.send_message(uid, text, reply_markup=reply_markup)
+            msg = await context.bot.send_message(uid, text, reply_markup=reply_markup)
         except Exception:
-            pass
+            return
+        if reply_markup is not None:
+            # итоговое сообщение: все сообщения матча убираем, остаётся только оно
+            await clear_match_chat(context.bot, m, uid, msg.message_id)
 
     # --- ТРЕНИРОВКА ---
     if m.mode == "train":
@@ -6314,9 +6339,12 @@ async def finish_draw(m: Match, context: ContextTypes.DEFAULT_TYPE):
 
     async def safe_send(uid: int, text: str, reply_markup=None):
         try:
-            await context.bot.send_message(uid, text, reply_markup=reply_markup)
+            msg = await context.bot.send_message(uid, text, reply_markup=reply_markup)
         except Exception:
-            pass
+            return
+        if reply_markup is not None:
+            # итоговое сообщение: все сообщения матча убираем, остаётся только оно
+            await clear_match_chat(context.bot, m, uid, msg.message_id)
 
     # ---- тренировка ----
     if m.mode == "train":
@@ -6407,9 +6435,12 @@ async def finish_timeout_loss(m: Match, loser_id: int, context: ContextTypes.DEF
 
     async def safe_send(uid: int, text: str, reply_markup=None):
         try:
-            await context.bot.send_message(uid, text, reply_markup=reply_markup)
+            msg = await context.bot.send_message(uid, text, reply_markup=reply_markup)
         except Exception:
-            pass
+            return
+        if reply_markup is not None:
+            # итоговое сообщение: все сообщения матча убираем, остаётся только оно
+            await clear_match_chat(context.bot, m, uid, msg.message_id)
 
     # ---- тренировка ----
     if m.mode == "train":
