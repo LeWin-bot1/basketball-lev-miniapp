@@ -5679,6 +5679,16 @@ async def start_deeplink(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return await _start_deeplink_impl(update, context)
 
 
+async def _start_reply(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str, **kwargs):
+    """Ответ на /start-ссылку: прошлое меню убираем, присылаем одно новое (сам /start
+    оставляем — иначе Telegram покажет большую кнопку «Старт»)."""
+    chat_id = update.effective_chat.id
+    await drop_last_menu(context.bot, chat_id)
+    msg = await context.bot.send_message(chat_id, text, **kwargs)
+    set_last_menu(chat_id, msg.message_id)
+    return msg
+
+
 async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
     /start с параметрами (инвайт в дуэль, инвайт в команду) или обычный старт.
@@ -5697,7 +5707,7 @@ async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYP
             token = arg.split("invite_", 1)[1]
             offer = invites.get(token)
             if not offer:
-                return await update.message.reply_text(
+                return await _start_reply(update, context,
                     "Инвайт не найден или устарел.",
                     reply_markup=menu_kb(),
                 )
@@ -5707,10 +5717,8 @@ async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYP
             stake = offer["stake"]
 
             if u.id == creator_id:
-                return await update.message.reply_text(
-                    "Нельзя принять собственный инвайт.",
-                    reply_markup=menu_kb(),
-                )
+                # своя же ссылка — ничего не присылаем, сообщение со ссылкой остаётся
+                return
 
             ensure_player(u)
             if get_lev(u.id) < stake:
@@ -5718,7 +5726,7 @@ async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYP
                 await cancel_invite_no_lev(context.bot, token, offer, u.id)
                 chat_id = update.effective_chat.id
                 await drop_last_menu(context.bot, chat_id)
-                msg = await update.message.reply_text(
+                msg = await _start_reply(update, context,
                     f"❌ Недостаточно Lev для дуэли с {display_name(creator_id)}.\n"
                     f"Ставка: {stake} Lev, у тебя на балансе: {get_lev(u.id)} Lev.\n"
                     "Приглашение отменено. Пополни баланс и попроси новую ссылку.",
@@ -5741,20 +5749,20 @@ async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYP
                     [InlineKeyboardButton("🏠 В главное меню", callback_data="menu")],
                 ]
             )
-            return await update.message.reply_text(text, reply_markup=kb)
+            return await _start_reply(update, context, text, reply_markup=kb)
 
         # приглашение в команду
         if arg.startswith("team_"):
             token = arg.split("team_", 1)[1]
             team_id = team_invites.get(token)
             if not team_id:
-                return await update.message.reply_text(
+                return await _start_reply(update, context,
                     "Инвайт в команду не найден или устарел.",
                     reply_markup=menu_kb(),
                 )
 
             if get_user_team(u.id):
-                return await update.message.reply_text(
+                return await _start_reply(update, context,
                     "Ты уже состоишь в какой-то команде.",
                     reply_markup=menu_kb(),
                 )
@@ -5767,7 +5775,7 @@ async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYP
 
             if not size_row or size_row["c"] >= 3:
                 conn.close()
-                return await update.message.reply_text(
+                return await _start_reply(update, context,
                     "В команде уже 3 игрока. Места нет.",
                     reply_markup=menu_kb(),
                 )
@@ -5784,7 +5792,7 @@ async def _start_deeplink_impl(update: Update, context: ContextTypes.DEFAULT_TYP
             conn.close()
 
             team = db().execute("SELECT name FROM teams WHERE id=?", (team_id,)).fetchone()
-            return await update.message.reply_text(
+            return await _start_reply(update, context,
                 f"🎉 Ты вступил в команду «{team['name']}»!",
                 reply_markup=main_menu(u.id),
             )
