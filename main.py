@@ -2670,7 +2670,7 @@ async def rates_full_text() -> str:
         f"1 GRAM ≈ {grub:.0f} ₽" + (f", 1 USDT ≈ {urub:.0f} ₽" if urub else "")
     )
     upd = kurs_updated_line()
-    win = win_example_lines(r, 100)
+    win = win_example_lines(r, 300)
     if win:
         lines += win + [""]
     lines += [
@@ -2719,7 +2719,7 @@ def win_example_lines(r: Dict[str, float], stake: int, title: bool = True) -> Li
             f"а примерно {pct(k_cb)}.",
         ]
     out += [
-        f"Пример: ставка {stake:,} Lev (= {stars:,.0f} ⭐)".replace(",", " "),
+        f"<b>Пример:</b> вы играете матч на {stake:,} Lev (= {stars:,.0f} ⭐)".replace(",", " "),
         f"• вы платите: {_fmt(pay_g)} GRAM"
         + (f" или {_fmt(pay_u)} USDT" if pay_u else "") + f" ≈ {_fmt(pay_g * grub, 0)} ₽",
         f"• побеждаете и получаете {win:,} Lev".replace(",", " "),
