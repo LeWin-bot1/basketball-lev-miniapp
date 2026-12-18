@@ -1147,7 +1147,7 @@ async def cmd_setsupport(update: Update, context: ContextTypes.DEFAULT_TYPE):
 ADMIN_GROUP_COMMANDS = {
     "/addlev", "/setrate", "/rates", "/setfee", "/wlist", "/wapprove", "/wreject",
     "/starslist", "/backup", "/setsupport", "/setwdchat", "/setadminchat", "/kassa",
-    "/wdone", "/wcancel", "/autorate",
+    "/wdone", "/wcancel", "/autorate", "/kurs",
 }
 
 
@@ -1288,7 +1288,7 @@ async def private_command_gate(update: Update, context: ContextTypes.DEFAULT_TYP
     """В личке с ботом работает только /start: любые другие команды молча удаляем
     (админ-команды пишутся в отдельном чате «LEWIN бот команды»)."""
     msg = update.effective_message
-    cmd = ((msg.text or "") if msg else "").split("@")[0].split(" ")[0].lower()
+    cmd = ((((msg.text or "") if msg else "").split() or [""])[0]).split("@")[0].lower()
     if cmd == "/start" and active_match_for(update.effective_user.id):
         try:
             await msg.delete()  # во время матча /start ничего не открывает
@@ -1322,7 +1322,7 @@ async def ignore_group_messages(update: Update, context: ContextTypes.DEFAULT_TY
     в чате админ-команд (только от админа)."""
     msg = update.effective_message
     text = (msg.text or "") if msg else ""
-    cmd = text.split("@")[0].split(" ")[0].lower()
+    cmd = ((text.split() or [""])[0]).split("@")[0].lower()
     if cmd in ("/setwdchat", "/setadminchat"):
         return
     u = update.effective_user
@@ -1995,6 +1995,17 @@ async def text_any(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     # всё, что игрок пишет в ходе операций, уберём из чата при отмене/завершении
     remember_user_input(update.effective_chat.id, update.message.message_id)
+    # --- калькулятор курса ---
+    if context.user_data.get("await_calc"):
+        try:
+            n = int(text.replace(" ", "").replace(",", ""))
+            assert 0 < n <= 10_000_000
+        except Exception:
+            return await _reply_clean(update, context,
+                "🧮 Напишите сумму Lev целым числом, например 750.", reply_markup=_calc_kb())
+        return await _reply_clean(update, context, await calc_text(n), reply_markup=_calc_kb(),
+                                  parse_mode=ParseMode.HTML,
+                                  link_preview_options=LinkPreviewOptions(is_disabled=True))
     # --- оформление вывода Lev (адрес / сумма) ---
     if context.user_data.get("await_wd") in ("address", "amount", "stars_amount", "stars_deposit"):
         return await wd_text_input(update, context, text)
@@ -2362,6 +2373,8 @@ DEFAULT_RATES = {
     "gram_rub": 66.0, "star_rub": 1.32,
     # «💱 Курс»: цена ⭐ на Fragment в $, и курс продажи GRAM на BestChange (0 = брать из CryptoBot)
     "star_buy_usd": 0.015, "gram_rub_sell": 0.0,
+    # ежедневный курс (/kurs в 9:00 МСК): 0 = ещё не задан, берём живой курс CryptoBot
+    "frag_gram100": 0.0, "frag_usdt100": 0.0, "gram_usdt": 0.0, "usdt_rub_sell": 0.0,
     # автокурс вывода: Telegram платит за 1⭐ ≈ $0.013 (в GRAM по текущей цене) + запас в %
     "star_usd": 0.013, "margin_own": 2.6, "margin_cb": 6.0,
 }
@@ -2372,6 +2385,10 @@ RATE_LABELS = {
     "gram_rub": "цена 1 GRAM в ₽ (если CryptoBot не ответил)",
     "star_buy_usd": "цена 1 ⭐ на Fragment в $ (для «Курс»)",
     "gram_rub_sell": "средний курс продажи 1 GRAM в ₽ на BestChange (0 — по CryptoBot)",
+    "frag_gram100": "100 ⭐ на Fragment в GRAM (/kurs)",
+    "frag_usdt100": "100 ⭐ на Fragment в USDT (/kurs)",
+    "gram_usdt": "1 GRAM в USDT (/kurs)",
+    "usdt_rub_sell": "1 USDT в ₽ на BestChange (/kurs)",
     "star_usd": "сколько $ платит Telegram за 1 ⭐ (для автокурса)",
     "margin_own": "запас автокурса, % (вывод на кошелёк)",
     "margin_cb": "запас автокурса, % (вывод в @CryptoBot)",
@@ -2568,50 +2585,254 @@ def _rub(x: float) -> str:
     return f"{x:,.2f}".replace(",", " ").replace(".", ",") + " ₽"
 
 
+RATE_NOTE = (
+    "⭐ → Lev — курс фиксированный. Lev → GRAM обновляется каждый день в 9:00 МСК "
+    "(обычно меняется на 1–3 ₽)."
+)
+
+# порядок строк в /kurs: (ключ, подпись в шаблоне)
+KURS_FIELDS = [
+    ("frag_gram100", "100⭐ на Fragment, GRAM"),
+    ("frag_usdt100", "100⭐ на Fragment, USDT"),
+    ("gram_usdt", "1 GRAM в USDT"),
+    ("gram_rub_sell", "1 GRAM в ₽ (BestChange)"),
+    ("usdt_rub_sell", "1 USDT в ₽ (BestChange)"),
+    ("ton_out_cb", "Вывод @CryptoBot, Lev за 1 GRAM"),
+    ("ton_out", "Вывод на кошелёк, Lev за 1 GRAM"),
+]
+
+
+async def daily_rates() -> Dict[str, float]:
+    """Курсы для «Курс» и калькулятора: ежедневные из /kurs, а пока их нет — живые из CryptoBot."""
+    manual = bool(get_config("kurs_ts", ""))
+    r: Dict[str, float] = {"manual": 1.0 if manual else 0.0}
+    if manual:
+        for k, _ in KURS_FIELDS[:5]:
+            r[k] = get_rate(k)
+    else:
+        usd = await gram_usd_price() or 0.0
+        rub = get_rate("gram_rub_sell") or (await gram_rub_price())[0]
+        r["gram_usdt"] = usd
+        r["gram_rub_sell"] = rub
+        r["frag_usdt100"] = 100 * get_rate("star_buy_usd")
+        r["frag_gram100"] = r["frag_usdt100"] / usd if usd else 0.0
+        r["usdt_rub_sell"] = rub / usd if usd else 0.0
+    r["ton_out_cb"], r["ton_out"] = get_rate("ton_out_cb"), get_rate("ton_out")
+    return r
+
+
+def kurs_updated_line() -> str:
+    ts = get_config("kurs_ts", "")
+    if not ts:
+        return ""
+    t = time.gmtime(int(ts) + 3 * 3600)
+    return f"Курс на {t.tm_mday:02d}.{t.tm_mon:02d} (обновлён в {t.tm_hour:02d}:{t.tm_min:02d} МСК)"
+
+
 async def rates_full_text() -> str:
     """«💱 Курс»: курсы бота + средний курс покупки ⭐ и продажи GRAM, где выгоднее."""
-    gram_rub, _live = await gram_rub_price()
-    gram_usd = await gram_usd_price()
+    r = await daily_rates()
     star_in = get_rate("star")
-    cb, own = get_rate("ton_out_cb"), get_rate("ton_out")
-    sell_rub = get_rate("gram_rub_sell") or gram_rub
-    star_usd = get_rate("star_buy_usd")
+    fg, fu = r["frag_gram100"], r["frag_usdt100"]
+    gu, grub, urub = r["gram_usdt"], r["gram_rub_sell"], r["usdt_rub_sell"]
     lines = [
         "💱 <b>Курс Lev</b>",
         "",
-        "🟢 <b>Пополнение</b> — Telegram Stars",
+        "🟢 <b>Пополнение</b> — Telegram Stars (курс фиксированный)",
         f"1 ⭐ = {star_in:g} Lev · 100 ⭐ = {100 * star_in:g} Lev",
         "",
         "🔴 <b>Вывод</b> — GRAM (TON), за 1 GRAM:",
-        f"🤖 @CryptoBot (моментально) — {cb:g} Lev",
-        f"💎 свой кошелёк (до 3 часов) — {own:g} Lev",
+        f"🤖 @CryptoBot (моментально) — {r['ton_out_cb']:g} Lev",
+        f"💎 свой кошелёк (до 3 часов) — {r['ton_out']:g} Lev",
         "",
         "📊 <b>Средний курс</b>",
     ]
     rows = []
-    if gram_usd:
-        gram_100 = 100 * star_usd / gram_usd
-        rows.append(("Купить 100 ⭐", f"{gram_100:.2f} GRAM", f"≈{gram_100 * gram_rub:.0f} ₽"))
-    rows.append(("Продать 1 GRAM", f"{gram_usd:.2f} USDT" if gram_usd else "—", f"≈{sell_rub:.0f} ₽"))
-    w0 = max(len(r[0]) for r in rows)
-    w1 = max(len(r[1]) for r in rows)
-    table = "\n".join(f"{a.ljust(w0)}  {b.ljust(w1)}  {c}" for a, b, c in rows)
+    if fg:
+        rows.append(("100 ⭐", f"{fg:.2f} GRAM", f"≈{fg * grub:.0f} ₽"))
+    if fu:
+        rows.append(("100 ⭐", f"{fu:.2f} USDT", f"≈{fu * urub:.0f} ₽" if urub else ""))
+    rows.append(("1 GRAM", f"{gu:.2f} USDT" if gu else "—", f"≈{grub:.0f} ₽"))
+    if urub:
+        rows.append(("1 USDT", "", f"≈{urub:.0f} ₽"))
+    w0 = max(len(x[0]) for x in rows)
+    w1 = max(len(x[1]) for x in rows)
+    table = "\n".join(f"{a.ljust(w0)}  {b.ljust(w1)}  {c}".rstrip() for a, b, c in rows)
     lines.append(f"<pre>{table}</pre>")
+    buy = "⭐ Звёзды покупайте на <a href=\"https://fragment.com/stars\">fragment.com</a> за GRAM или USDT — там самый дешёвый курс"
+    if fg:
+        buy += f": 100 ⭐ ≈ {fg:.2f} GRAM (≈{fg * grub:.0f} ₽)"
+        if fu:
+            buy += f" или {fu:.2f} USDT" + (f" (≈{fu * urub:.0f} ₽)" if urub else "")
+    sell = (
+        "💎 GRAM на рубли меняйте в проверенных обменниках с "
+        "<a href=\"https://www.bestchange.ru\">BestChange</a>: "
+        f"1 GRAM ≈ {grub:.0f} ₽" + (f", 1 USDT ≈ {urub:.0f} ₽" if urub else "")
+    )
+    upd = kurs_updated_line()
     lines += [
         "💡 <b>Где выгоднее</b>",
-        "⭐ Покупать — на <a href=\"https://fragment.com/stars\">fragment.com</a> за GRAM или USDT"
-        + (f": 100 ⭐ ≈ {100 * star_usd / gram_usd:.2f} GRAM (≈{100 * star_usd / gram_usd * gram_rub:.0f} ₽)"
-           if gram_usd else "")
-        + ". В App Store дороже.",
-        "💎 GRAM продавать — через <a href=\"https://www.bestchange.ru\">BestChange</a>: "
-        f"сейчас ≈ {sell_rub:.0f} ₽"
-        + (f" или ≈ {gram_usd:.2f} USDT" if gram_usd else "")
-        + " за 1 GRAM.",
+        buy + ".",
+        sell + ".",
         "",
-        "<i>Курс вывода обновляется автоматически по бирже.</i>" if auto_rate_on()
-        else "<i>Курсы GRAM меняются — значения средние, для ориентира.</i>",
+        f"<i>{RATE_NOTE}</i>" + (f"\n<i>{upd}</i>" if upd else ""),
+        "",
+        "🧮 Посчитать свою сумму — кнопка «Калькулятор».",
     ]
     return "\n".join(lines)
+
+
+def _fmt(x: float, d: int = 2) -> str:
+    return f"{x:,.{d}f}".replace(",", " ")
+
+
+async def calc_text(lev: int) -> str:
+    """Калькулятор: сколько стоит купить N Lev и сколько дадут при выводе."""
+    r = await daily_rates()
+    star_in = get_rate("star") or 1
+    stars = lev / star_in
+    fg, fu = r["frag_gram100"] / 100 * stars, r["frag_usdt100"] / 100 * stars
+    grub, urub, gu = r["gram_rub_sell"], r["usdt_rub_sell"], r["gram_usdt"]
+    fee = withdraw_fee_pct()
+    net = lev * (1 - fee / 100)
+    g_cb = net / r["ton_out_cb"] if r["ton_out_cb"] else 0
+    g_own = net / r["ton_out"] if r["ton_out"] else 0
+    lines = [f"🧮 <b>Расчёт для {lev:,} Lev</b>".replace(",", " "), ""]
+    lines += [
+        "🟢 <b>Купить</b>",
+        f"{lev:,} Lev = {stars:,.0f} ⭐".replace(",", " "),
+        "На <a href=\"https://fragment.com/stars\">Fragment</a> (самый дешёвый курс) "
+        f"{stars:,.0f} ⭐ вы купите за:".replace(",", " "),
+    ]
+    if fg:
+        lines.append(f"• {_fmt(fg)} GRAM (≈{_fmt(fg * grub, 0)} ₽)")
+    if fu:
+        lines.append(f"• или {_fmt(fu)} USDT" + (f" (≈{_fmt(fu * urub, 0)} ₽)" if urub else ""))
+    lines += [
+        "",
+        "🔴 <b>Продать</b> (Mini App или главное меню → «🏦 Вывести»)",
+        f"{lev:,} Lev вы сможете вывести:".replace(",", " "),
+        f"• 🤖 @CryptoBot, моментально: {_fmt(g_cb)} GRAM" + (f" (≈{_fmt(g_cb * gu)} USDT)" if gu else ""),
+        f"• 💎 свой кошелёк, до 3 часов: {_fmt(g_own)} GRAM" + (f" (≈{_fmt(g_own * gu)} USDT)" if gu else ""),
+    ]
+    if fee:
+        lines.append(f"<i>с учётом комиссии {fee:g}%</i>")
+    lines += [
+        "",
+        "🇷🇺 <b>Обменять на рубли</b>",
+        "Проверенные обменники ищите на <a href=\"https://www.bestchange.ru\">BestChange</a> "
+        "(там самый выгодный курс):",
+        f"• {_fmt(g_cb)} GRAM → ≈{_fmt(g_cb * grub, 0)} ₽",
+    ]
+    if gu and urub:
+        lines.append(f"• или {_fmt(g_cb * gu)} USDT → ≈{_fmt(g_cb * gu * urub, 0)} ₽")
+    upd = kurs_updated_line()
+    lines += ["", f"<i>{RATE_NOTE}</i>" + (f"\n<i>{upd}</i>" if upd else ""),
+              "", "Напишите другую сумму, чтобы пересчитать."]
+    return "\n".join(lines)
+
+
+def _calc_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(f"{n} Lev", callback_data=f"calc:{n}") for n in (100, 500, 1000, 5000)],
+        [InlineKeyboardButton("💸 Пополнить", callback_data="shop"),
+         InlineKeyboardButton("🏦 Вывести", callback_data="withdraw_menu")],
+        [InlineKeyboardButton("↩️ Курс", callback_data="rates_menu"),
+         InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
+    ])
+
+
+async def calc_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """«🧮 Калькулятор»: спрашиваем сумму Lev (или быстрые кнопки calc:N)."""
+    q = update.callback_query
+    await q.answer()
+    context.user_data["await_calc"] = True
+    data = q.data or ""
+    if data.startswith("calc:"):
+        text = await calc_text(int(data.split(":", 1)[1]))
+    else:
+        text = ("🧮 <b>Калькулятор</b>\n\nСколько Lev вы хотите купить?\n"
+                "Напишите число в чат (например, 750) или выберите сумму ниже.\n\n"
+                f"<i>{RATE_NOTE}</i>")
+    await delete_and_send_new(q, text, reply_markup=_calc_kb(), parse_mode=ParseMode.HTML, no_preview=True)
+
+
+def kurs_template() -> str:
+    """Шаблон /kurs с текущими значениями — админ копирует, меняет цифры и отправляет."""
+    out = ["/kurs"]
+    for k, label in KURS_FIELDS:
+        v = get_rate(k)
+        out.append(f"{label}: {v:g}")
+    return "\n".join(out)
+
+
+async def cmd_kurs(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/kurs — ежедневный курс (7 строк «подпись: число»; в выводе можно «авто»)."""
+    if not is_admin(update.effective_user.id):
+        return
+    text = update.message.text or ""
+    body = text.split("\n")[1:]
+    if body:
+        raw = [ln.rsplit(":", 1)[-1].strip() for ln in body if ln.strip()]
+    else:
+        raw = list(context.args)
+    help_txt = (
+        "Отправь курс одним сообщением — скопируй шаблон, поменяй цифры:\n\n"
+        f"<pre>{kurs_template()}</pre>\n"
+        "В двух последних строках можно написать «авто» — бот посчитает курс вывода "
+        "по цене GRAM (с запасом как в /autorate)."
+    )
+    if len(raw) == 5:
+        raw += ["авто", "авто"]
+    if len(raw) != len(KURS_FIELDS):
+        return await update.message.reply_text(help_txt, parse_mode=ParseMode.HTML)
+    vals: Dict[str, float] = {}
+    for (k, label), v in zip(KURS_FIELDS, raw):
+        if v.lower() in ("авто", "auto", "-") and k in ("ton_out", "ton_out_cb"):
+            continue
+        try:
+            x = float(v.replace(",", ".").replace(" ", ""))
+            assert x > 0
+        except Exception:
+            return await update.message.reply_text(
+                f"❌ Не понял число в строке «{label}»: {v}\n\n" + help_txt, parse_mode=ParseMode.HTML)
+        vals[k] = x
+    if "ton_out" not in vals or "ton_out_cb" not in vals:
+        _be, own, cb = auto_rates_for(vals["gram_usdt"])
+        vals.setdefault("ton_out", own)
+        vals.setdefault("ton_out_cb", cb)
+    for k, x in vals.items():
+        set_config(f"rate_{k}", str(x))
+    set_config("kurs_ts", str(int(time.time())))
+    set_config("auto_rate", "0")  # курс вывода теперь меняется раз в день, через /kurs
+    await update.message.reply_text(
+        "✅ Курс на сегодня установлен. Так его видят игроки:\n\n" + await rates_full_text()
+        + "\n\n— — —\nПример калькулятора:\n\n" + await calc_text(1000),
+        parse_mode=ParseMode.HTML,
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
+    )
+
+
+async def kurs_reminder_loop() -> None:
+    """Каждый день в 9:00 МСК напоминаем админу обновить курс (с готовым шаблоном)."""
+    while True:
+        now = time.time()
+        nxt = (now // 86400) * 86400 + 6 * 3600  # 06:00 UTC = 09:00 МСК
+        if nxt <= now:
+            nxt += 86400
+        await asyncio.sleep(nxt - now)
+        try:
+            if APP is not None:
+                await APP.bot.send_message(
+                    admin_chat_id() or ADMIN_ID,
+                    "⏰ 9:00 МСК — пора обновить курс.\n"
+                    "Скопируй шаблон, поменяй цифры и отправь сюда:\n\n"
+                    f"<pre>{kurs_template()}</pre>",
+                    parse_mode=ParseMode.HTML,
+                )
+        except Exception as e:  # noqa: BLE001
+            logging.warning("kurs reminder failed: %s", e)
+        await asyncio.sleep(60)
 
 
 async def rates_menu_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2629,6 +2850,7 @@ async def rates_menu_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [
                 [InlineKeyboardButton("💸 Пополнить", callback_data="shop"),
                  InlineKeyboardButton("🏦 Вывести", callback_data="withdraw_menu")],
+                [InlineKeyboardButton("🧮 Калькулятор", callback_data="calc")],
                 [InlineKeyboardButton("🏠 Главное меню", callback_data="menu")],
             ]
         ),
@@ -2723,7 +2945,7 @@ async def topup_stars_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await delete_and_send_new(
         q,
         f"💸 <b>Пополнение Lev звёздами</b>\n💰 Баланс: {get_lev(q.from_user.id)} Lev\n"
-        f"Курс: 1 ⭐ → {get_rate('star'):g} Lev\n\n"
+        f"Курс: 1 ⭐ → {get_rate('star'):g} Lev (фиксированный)\n\n"
         "Выбери пакет или нажми «✏️ Своя сумма».\n"
         "Lev начислятся сразу после оплаты.\n\n"
         "Нет звёзд? Их можно купить в Telegram или за GRAM (TON) на fragment.com.",
@@ -3537,6 +3759,7 @@ async def withdraw_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"Минимум: {WITHDRAW_MIN} Lev"
         + (f" · комиссия {fee:g}%" if fee else "")
         + "\n\n🤖 В @CryptoBot — моментально\n💎 На свой кошелёк — в течение 3 часов"
+        + f"\n\n<i>{RATE_NOTE}</i>"
     )
     await delete_and_send_new(q, text, reply_markup=withdraw_menu_kb(), parse_mode=ParseMode.HTML)
 
@@ -3561,6 +3784,8 @@ async def clear_pending_input(update: Update, context: ContextTypes.DEFAULT_TYPE
             await drop_wd_paid_msgs(context.bot, q.from_user.id)
         except Exception:  # noqa: BLE001
             pass
+    if q and not data.startswith("calc"):
+        context.user_data.pop("await_calc", None)
     if not data.startswith(("wd", "topup_star", "invoice_cancel")):
         context.user_data.pop("await_wd", None)
         context.user_data.pop("wd", None)
@@ -7669,6 +7894,7 @@ async def post_init(application) -> None:
     asyncio.create_task(wd_msg_cleanup_loop(application))
     asyncio.create_task(keep_awake_loop())
     asyncio.create_task(auto_rate_loop())
+    asyncio.create_task(kurs_reminder_loop())
     # Описание бота («Что умеет этот бот?») — из BOT_DESCRIPTION.txt.
     # Заголовок «Что умеет этот бот?» Telegram добавляет сам, в тексте его быть не должно.
     try:
@@ -7793,6 +8019,7 @@ def build_app():
     app.add_handler(CallbackQueryHandler(buy_btn, pattern=r"^buy:.+"))
     app.add_handler(CallbackQueryHandler(topup_stars_btn, pattern=r"^topup_stars$"))
     app.add_handler(CallbackQueryHandler(rates_menu_btn, pattern=r"^rates_menu$"))
+    app.add_handler(CallbackQueryHandler(calc_btn, pattern=r"^calc(:\d+)?$"))
     app.add_handler(CallbackQueryHandler(wd_method_btn, pattern=r"^wd:(cryptobot|ton)$"))
     app.add_handler(CallbackQueryHandler(wd_asset_btn, pattern=r"^wd_asset:"))
     app.add_handler(CallbackQueryHandler(wd_saved_btn, pattern=r"^wd_saved$"))
@@ -7819,6 +8046,7 @@ def build_app():
     app.add_handler(CallbackQueryHandler(shop_btn, pattern=r"^(topup_crypto|topup_asset:.*|topup_c:.*)$"))
     app.add_handler(CallbackQueryHandler(cinv_check_btn, pattern=r"^cinv_check:\d+$"))
     app.add_handler(CommandHandler("setrate", cmd_setrate))
+    app.add_handler(CommandHandler("kurs", cmd_kurs))
     app.add_handler(CommandHandler("rates", cmd_rates))
     app.add_handler(CallbackQueryHandler(balance_btn, pattern=r"^balance$"))
 

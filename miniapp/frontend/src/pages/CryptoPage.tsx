@@ -351,7 +351,7 @@ function Withdraw({ cfg, onBalance }: { cfg: CryptoConfig; onBalance: (b: number
           <span className="tabular text-lg font-extrabold"><span className="gold-text">{levNum > 0 ? out.toFixed(dec) : '0'}</span> <span className="text-sm text-gold-400">TON</span></span>
         </div>
         <div className="mt-2 text-[11px] text-ink-400">
-          Курс вывода: {outRate} Lev → 1 GRAM{cfg.withdraw.fee_pct ? ` · комиссия ${cfg.withdraw.fee_pct}%` : ''}
+          Курс вывода: {outRate} Lev → 1 GRAM{cfg.withdraw.fee_pct ? ` · комиссия ${cfg.withdraw.fee_pct}%` : ''} · обновляется в 9:00 МСК
         </div>
         {levErr && <p className="mt-2 text-[11px] text-rose-300">{levErr}</p>}
         {cbOff && <p className="mt-2 text-[11px] text-rose-300">Вывод в @CryptoBot временно недоступен — выбери свой кошелёк.</p>}
@@ -422,6 +422,7 @@ export default function CryptoPage() {
         </div>
         <p className="border-t border-white/[0.06] px-4 py-2 text-[11px] text-ink-400">
           ⭐ Пополнение — Telegram Stars. 💎 Вывод — GRAM (TON).
+          <br />⭐ → Lev — курс фиксированный. Lev → GRAM обновляется каждый день в 9:00 МСК (обычно меняется на 1–3 ₽).
         </p>
       </div>
 
