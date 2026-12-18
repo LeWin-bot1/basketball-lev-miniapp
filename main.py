@@ -2629,155 +2629,142 @@ def kurs_updated_line() -> str:
     return f"Курс на {t.tm_mday:02d}.{t.tm_mon:02d} (обновлён в {t.tm_hour:02d}:{t.tm_min:02d} МСК)"
 
 
-async def rates_full_text() -> str:
-    """«💱 Курс»: курсы бота + средний курс покупки ⭐ и продажи GRAM, где выгоднее."""
-    r = await daily_rates()
-    star_in = get_rate("star")
-    fg, fu = r["frag_gram100"], r["frag_usdt100"]
-    gu, grub, urub = r["gram_usdt"], r["gram_rub_sell"], r["usdt_rub_sell"]
-    lines = [
-        "💱 <b>Курс Lev</b>",
-        "",
-        "🟢 <b>Пополнение</b> — Telegram Stars (курс фиксированный)",
-        f"1 ⭐ = {star_in:g} Lev · 100 ⭐ = {100 * star_in:g} Lev",
-        "",
-        "🔴 <b>Вывод</b> — GRAM (TON), за 1 GRAM:",
-        f"🤖 @CryptoBot (моментально) — {r['ton_out_cb']:g} Lev",
-        f"💎 свой кошелёк (до 3 часов) — {r['ton_out']:g} Lev",
-        "",
-        "📊 <b>Средний курс</b>",
-    ]
-    rows = []
-    if fg:
-        rows.append(("100 ⭐", f"{fg:.2f} GRAM", f"≈{fg * grub:.0f} ₽"))
-    if fu:
-        rows.append(("100 ⭐", f"{fu:.2f} USDT", f"≈{fu * urub:.0f} ₽" if urub else ""))
-    rows.append(("1 GRAM", f"{gu:.2f} USDT" if gu else "—", f"≈{grub:.0f} ₽"))
-    if urub:
-        rows.append(("1 USDT", "", f"≈{urub:.0f} ₽"))
-    w0 = max(len(x[0]) for x in rows)
-    w1 = max(len(x[1]) for x in rows)
-    table = "\n".join(f"{a.ljust(w0)}  {b.ljust(w1)}  {c}".rstrip() for a, b, c in rows)
-    lines.append(f"<pre>{table}</pre>")
-    buy = "⭐ Звёзды покупайте на <a href=\"https://fragment.com/stars\">fragment.com</a> за GRAM или USDT — там самый дешёвый курс"
-    if fg:
-        buy += f": 100 ⭐ ≈ {fg:.2f} GRAM (≈{fg * grub:.0f} ₽)"
-        if fu:
-            buy += f" или {fu:.2f} USDT" + (f" (≈{fu * urub:.0f} ₽)" if urub else "")
-    sell = (
-        "💎 GRAM на рубли меняйте в проверенных обменниках с "
-        "<a href=\"https://www.bestchange.ru\">BestChange</a>: "
-        f"1 GRAM ≈ {grub:.0f} ₽" + (f", 1 USDT ≈ {urub:.0f} ₽" if urub else "")
-    )
-    upd = kurs_updated_line()
-    win = win_example_lines(r, 300)
-    if win:
-        lines += win + [""]
-    lines += [
-        "💡 <b>Где выгоднее</b>",
-        buy + ".",
-        sell + ".",
-        "",
-        f"<i>{RATE_NOTE}</i>" + (f"\n<i>{upd}</i>" if upd else ""),
-        "",
-        "🧮 Посчитать свою сумму — кнопка «Калькулятор».",
-    ]
-    return "\n".join(lines)
-
-
 def _fmt(x: float, d: int = 2) -> str:
     return f"{x:,.{d}f}".replace(",", " ")
 
 
-def win_example_lines(r: Dict[str, float], stake: int, title: bool = True) -> List[str]:
-    """Сколько реально выигрывает игрок: ставка stake Lev → победа → 2×stake Lev → вывод в GRAM."""
-    star_in = get_rate("star") or 1
-    stars = stake / star_in
-    pay_g = r["frag_gram100"] / 100 * stars
-    pay_u = r["frag_usdt100"] / 100 * stars
-    grub, gu = r["gram_rub_sell"], r["gram_usdt"]
-    fee = withdraw_fee_pct()
-    win = stake * 2
-    net = win * (1 - fee / 100)
-    if not pay_g or not r["ton_out_cb"]:
+def _n(x: float) -> str:
+    return f"{x:,.0f}".replace(",", " ")
+
+
+def _calc(r: Dict[str, float], lev: float) -> Dict[str, float]:
+    """Все суммы для lev: покупка на Fragment и вывод (GRAM/USDT/₽)."""
+    stars = lev / (get_rate("star") or 1)
+    net = lev * (1 - withdraw_fee_pct() / 100)
+    c = {
+        "stars": stars,
+        "buy_g": r["frag_gram100"] / 100 * stars,
+        "buy_u": r["frag_usdt100"] / 100 * stars,
+        "out_cb": net / r["ton_out_cb"] if r["ton_out_cb"] else 0.0,
+        "out_own": net / r["ton_out"] if r["ton_out"] else 0.0,
+    }
+    c["buy_rub"] = c["buy_g"] * r["gram_rub_sell"]
+    c["buy_u_rub"] = c["buy_u"] * r["usdt_rub_sell"]
+    c["cb_rub"] = c["out_cb"] * r["gram_rub_sell"]
+    c["own_rub"] = c["out_own"] * r["gram_rub_sell"]
+    return c
+
+
+def win_example_lines(r: Dict[str, float], stake: int) -> List[str]:
+    """Пример по шагам: купил ⭐ → выиграл ×2 Lev → вывел в GRAM. Итог в ₽ и %."""
+    buy, won = _calc(r, stake), _calc(r, stake * 2)
+    if not buy["buy_g"] or not won["out_cb"]:
         return []
-    get_cb = net / r["ton_out_cb"]
-    get_own = net / r["ton_out"] if r["ton_out"] else 0
-    k_cb, k_own = get_cb / pay_g, get_own / pay_g
-
-    def pct(k: float) -> str:
-        return f"×{k:.2f}, {'+' if k >= 1 else ''}{(k - 1) * 100:.0f}%"
-
-    def amt(g: float) -> str:
-        return f"{_fmt(g)} GRAM" + (f" ≈ {_fmt(g * gu)} USDT" if gu else "") + f" ≈ {_fmt(g * grub, 0)} ₽"
-
-    out = []
-    if title:
-        out += [
-            "🏆 <b>Сколько вы реально выигрываете</b>",
-            "Из-за комиссии Telegram за звёзды и комиссии на вывод в GRAM победа даёт не ×2 (+100%), "
-            f"а примерно {pct(k_cb)}.",
-        ]
-    out += [
-        f"<b>Пример:</b> вы играете матч на {stake:,} Lev (= {stars:,.0f} ⭐)".replace(",", " "),
-        f"• вы платите: {_fmt(pay_g)} GRAM"
-        + (f" или {_fmt(pay_u)} USDT" if pay_u else "") + f" ≈ {_fmt(pay_g * grub, 0)} ₽",
-        f"• побеждаете и получаете {win:,} Lev".replace(",", " "),
-        f"• вывод в @CryptoBot: {amt(get_cb)} ({pct(k_cb)})",
+    pct_cb = (won["out_cb"] / buy["buy_g"] - 1) * 100
+    pct_own = (won["out_own"] / buy["buy_g"] - 1) * 100 if won["out_own"] else 0
+    return [
+        f"🏆 <b>Пример: матч на {_n(stake)} Lev</b>",
+        "",
+        f"1️⃣ Покупаете {_n(buy['stars'])} ⭐ на Fragment",
+        f"      → {_fmt(buy['buy_g'])} GRAM ≈ <b>{_n(buy['buy_rub'])} ₽</b>",
+        f"2️⃣ Играете на {_n(stake)} Lev и побеждаете",
+        f"      → на балансе {_n(stake * 2)} Lev",
+        f"3️⃣ Выводите {_n(stake * 2)} Lev в @CryptoBot",
+        f"      → {_fmt(won['out_cb'])} GRAM ≈ <b>{_n(won['cb_rub'])} ₽</b>",
+        "",
+        f"💰 Вложили <b>{_n(buy['buy_rub'])} ₽</b> → получили <b>{_n(won['cb_rub'])} ₽</b>",
+        f"📈 Прибыль <b>+{_n(won['cb_rub'] - buy['buy_rub'])} ₽ (+{pct_cb:.0f}%)</b>"
+        + (f"\n      на свой кошелёк: +{_n(won['own_rub'] - buy['buy_rub'])} ₽ (+{pct_own:.0f}%)"
+           if won["out_own"] else ""),
+        "",
+        f"<i>Почему не ×2 (+100%)? Telegram берёт комиссию со звёзд, и есть комиссия на вывод в GRAM.</i>",
     ]
-    if get_own:
-        out.append(f"• вывод на свой кошелёк: {amt(get_own)} ({pct(k_own)})")
-    out.append(f"Чистая прибыль: ≈ +{_fmt((get_cb - pay_g) * grub, 0)} ₽ (через @CryptoBot)"
-               if get_cb > pay_g else "")
-    return [x for x in out if x]
+
+
+async def rates_full_text() -> str:
+    """«💱 Курс»: курсы бота, пример выигрыша по шагам, средний курс и где выгоднее."""
+    r = await daily_rates()
+    fg, fu = r["frag_gram100"], r["frag_usdt100"]
+    gu, grub, urub = r["gram_usdt"], r["gram_rub_sell"], r["usdt_rub_sell"]
+    upd = kurs_updated_line()
+    sep = "━━━━━━━━━━━━━━"
+    lines = [
+        "💱 <b>Курс Lev</b>",
+        "",
+        "⭐ <b>Пополнение</b> — курс фиксированный",
+        f"1 ⭐ = {get_rate('star'):g} Lev",
+        "",
+        "💎 <b>Вывод в GRAM</b> — курс на сегодня",
+        f"🤖 @CryptoBot, сразу: <b>{r['ton_out_cb']:g} Lev</b> = 1 GRAM",
+        f"👛 свой кошелёк, до 3 ч: <b>{r['ton_out']:g} Lev</b> = 1 GRAM",
+        "",
+        sep,
+    ]
+    win = win_example_lines(r, 300)
+    if win:
+        lines += win + [sep]
+    rows = []
+    if fg:
+        rows.append(("100 Stars", f"{fg:.2f} GRAM", f"≈ {fg * grub:.0f} ₽"))
+    if fu:
+        rows.append(("100 Stars", f"{fu:.2f} USDT", f"≈ {fu * urub:.0f} ₽" if urub else ""))
+    if gu:
+        rows.append(("1 GRAM", f"{gu:.2f} USDT", f"≈ {grub:.0f} ₽"))
+    else:
+        rows.append(("1 GRAM", "", f"≈ {grub:.0f} ₽"))
+    if urub:
+        rows.append(("1 USDT", "", f"≈ {urub:.0f} ₽"))
+    w0 = max(len(x[0]) for x in rows)
+    w1 = max(len(x[1]) for x in rows)
+    table = "\n".join(
+        f"{a_.ljust(w0)} {c_}" if not b_ else f"{a_.ljust(w0)} = {b_.ljust(w1)} {c_}".rstrip()
+        for a_, b_, c_ in rows
+    )
+    lines += [
+        "📊 <b>Средний курс сегодня</b>",
+        f"<pre>{table}</pre>",
+        "💡 <b>Где выгоднее</b>",
+        "⭐ Покупать звёзды — <a href=\"https://fragment.com/stars\">fragment.com</a> (за GRAM или USDT)",
+        "💱 Менять GRAM и USDT на ₽ — обменники с <a href=\"https://www.bestchange.ru\">BestChange</a>",
+        "",
+        f"<i>ℹ️ {RATE_NOTE}</i>" + (f"\n<i>{upd}</i>" if upd else ""),
+    ]
+    return "\n".join(lines)
 
 
 async def calc_text(lev: int) -> str:
-    """Калькулятор: сколько стоит купить N Lev и сколько дадут при выводе."""
+    """Калькулятор: сколько стоит купить N Lev, сколько дадут при выводе и пример выигрыша."""
     r = await daily_rates()
-    star_in = get_rate("star") or 1
-    stars = lev / star_in
-    fg, fu = r["frag_gram100"] / 100 * stars, r["frag_usdt100"] / 100 * stars
-    grub, urub, gu = r["gram_rub_sell"], r["usdt_rub_sell"], r["gram_usdt"]
+    c = _calc(r, lev)
+    gu = r["gram_usdt"]
     fee = withdraw_fee_pct()
-    net = lev * (1 - fee / 100)
-    g_cb = net / r["ton_out_cb"] if r["ton_out_cb"] else 0
-    g_own = net / r["ton_out"] if r["ton_out"] else 0
-    lines = [f"🧮 <b>Расчёт для {lev:,} Lev</b>".replace(",", " "), ""]
-    lines += [
-        "🟢 <b>Купить</b>",
-        f"{lev:,} Lev = {stars:,.0f} ⭐".replace(",", " "),
-        "На <a href=\"https://fragment.com/stars\">Fragment</a> (самый дешёвый курс) "
-        f"{stars:,.0f} ⭐ вы купите за:".replace(",", " "),
-    ]
-    if fg:
-        lines.append(f"• {_fmt(fg)} GRAM (≈{_fmt(fg * grub, 0)} ₽)")
-    if fu:
-        lines.append(f"• или {_fmt(fu)} USDT" + (f" (≈{_fmt(fu * urub, 0)} ₽)" if urub else ""))
+    lines = [f"🧮 <b>Расчёт: {_n(lev)} Lev</b>", ""]
+    lines += [f"🟢 <b>Купить {_n(lev)} Lev</b> = {_n(c['stars'])} ⭐", "На Fragment (дешевле всего):"]
+    if c["buy_g"]:
+        lines.append(f"• {_fmt(c['buy_g'])} GRAM ≈ <b>{_n(c['buy_rub'])} ₽</b>")
+    if c["buy_u"]:
+        lines.append(f"• или {_fmt(c['buy_u'])} USDT" + (f" ≈ <b>{_n(c['buy_u_rub'])} ₽</b>" if c["buy_u_rub"] else ""))
     lines += [
         "",
-        "🔴 <b>Продать</b> (Mini App или главное меню → «🏦 Вывести»)",
-        f"{lev:,} Lev вы сможете вывести:".replace(",", " "),
-        f"• 🤖 @CryptoBot, моментально: {_fmt(g_cb)} GRAM" + (f" (≈{_fmt(g_cb * gu)} USDT)" if gu else ""),
-        f"• 💎 свой кошелёк, до 3 часов: {_fmt(g_own)} GRAM" + (f" (≈{_fmt(g_own * gu)} USDT)" if gu else ""),
-    ]
-    if fee:
-        lines.append(f"<i>с учётом комиссии {fee:g}%</i>")
-    lines += [
+        f"🔴 <b>Вывести {_n(lev)} Lev</b>" + (f" (комиссия {fee:g}%)" if fee else ""),
+        f"🤖 @CryptoBot, сразу: {_fmt(c['out_cb'])} GRAM" + (f" ≈ {_fmt(c['out_cb'] * gu)} USDT" if gu else "")
+        + f" ≈ <b>{_n(c['cb_rub'])} ₽</b>",
+        f"👛 свой кошелёк, до 3 ч: {_fmt(c['out_own'])} GRAM" + (f" ≈ {_fmt(c['out_own'] * gu)} USDT" if gu else "")
+        + f" ≈ <b>{_n(c['own_rub'])} ₽</b>",
+        "<i>Вывод — в Mini App или в главном меню → «🏦 Вывести».</i>",
         "",
-        "🇷🇺 <b>Обменять на рубли</b>",
-        "Проверенные обменники ищите на <a href=\"https://www.bestchange.ru\">BestChange</a> "
-        "(там самый выгодный курс):",
-        f"• {_fmt(g_cb)} GRAM → ≈{_fmt(g_cb * grub, 0)} ₽",
     ]
-    if gu and urub:
-        lines.append(f"• или {_fmt(g_cb * gu)} USDT → ≈{_fmt(g_cb * gu * urub, 0)} ₽")
     win = win_example_lines(r, lev)
     if win:
-        lines += [""] + win
+        lines += win + [""]
     upd = kurs_updated_line()
-    lines += ["", f"<i>{RATE_NOTE}</i>" + (f"\n<i>{upd}</i>" if upd else ""),
-              "", "Напишите другую сумму, чтобы пересчитать."]
+    lines += [
+        "💱 GRAM и USDT на ₽ — обменники с <a href=\"https://www.bestchange.ru\">BestChange</a>",
+        "",
+        f"<i>ℹ️ {RATE_NOTE}</i>" + (f"\n<i>{upd}</i>" if upd else ""),
+        "",
+        "✏️ Напишите другую сумму, чтобы пересчитать.",
+    ]
     return "\n".join(lines)
 
 
