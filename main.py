@@ -2670,6 +2670,9 @@ async def rates_full_text() -> str:
         f"1 GRAM ≈ {grub:.0f} ₽" + (f", 1 USDT ≈ {urub:.0f} ₽" if urub else "")
     )
     upd = kurs_updated_line()
+    win = win_example_lines(r, 100)
+    if win:
+        lines += win + [""]
     lines += [
         "💡 <b>Где выгоднее</b>",
         buy + ".",
@@ -2684,6 +2687,49 @@ async def rates_full_text() -> str:
 
 def _fmt(x: float, d: int = 2) -> str:
     return f"{x:,.{d}f}".replace(",", " ")
+
+
+def win_example_lines(r: Dict[str, float], stake: int, title: bool = True) -> List[str]:
+    """Сколько реально выигрывает игрок: ставка stake Lev → победа → 2×stake Lev → вывод в GRAM."""
+    star_in = get_rate("star") or 1
+    stars = stake / star_in
+    pay_g = r["frag_gram100"] / 100 * stars
+    pay_u = r["frag_usdt100"] / 100 * stars
+    grub, gu = r["gram_rub_sell"], r["gram_usdt"]
+    fee = withdraw_fee_pct()
+    win = stake * 2
+    net = win * (1 - fee / 100)
+    if not pay_g or not r["ton_out_cb"]:
+        return []
+    get_cb = net / r["ton_out_cb"]
+    get_own = net / r["ton_out"] if r["ton_out"] else 0
+    k_cb, k_own = get_cb / pay_g, get_own / pay_g
+
+    def pct(k: float) -> str:
+        return f"×{k:.2f}, {'+' if k >= 1 else ''}{(k - 1) * 100:.0f}%"
+
+    def amt(g: float) -> str:
+        return f"{_fmt(g)} GRAM" + (f" ≈ {_fmt(g * gu)} USDT" if gu else "") + f" ≈ {_fmt(g * grub, 0)} ₽"
+
+    out = []
+    if title:
+        out += [
+            "🏆 <b>Сколько вы реально выигрываете</b>",
+            "Из-за комиссии Telegram за звёзды и комиссии на вывод в GRAM победа даёт не ×2 (+100%), "
+            f"а примерно {pct(k_cb)}.",
+        ]
+    out += [
+        f"Пример: ставка {stake:,} Lev (= {stars:,.0f} ⭐)".replace(",", " "),
+        f"• вы платите: {_fmt(pay_g)} GRAM"
+        + (f" или {_fmt(pay_u)} USDT" if pay_u else "") + f" ≈ {_fmt(pay_g * grub, 0)} ₽",
+        f"• побеждаете и получаете {win:,} Lev".replace(",", " "),
+        f"• вывод в @CryptoBot: {amt(get_cb)} ({pct(k_cb)})",
+    ]
+    if get_own:
+        out.append(f"• вывод на свой кошелёк: {amt(get_own)} ({pct(k_own)})")
+    out.append(f"Чистая прибыль: ≈ +{_fmt((get_cb - pay_g) * grub, 0)} ₽ (через @CryptoBot)"
+               if get_cb > pay_g else "")
+    return [x for x in out if x]
 
 
 async def calc_text(lev: int) -> str:
@@ -2726,6 +2772,9 @@ async def calc_text(lev: int) -> str:
     ]
     if gu and urub:
         lines.append(f"• или {_fmt(g_cb * gu)} USDT → ≈{_fmt(g_cb * gu * urub, 0)} ₽")
+    win = win_example_lines(r, lev)
+    if win:
+        lines += [""] + win
     upd = kurs_updated_line()
     lines += ["", f"<i>{RATE_NOTE}</i>" + (f"\n<i>{upd}</i>" if upd else ""),
               "", "Напишите другую сумму, чтобы пересчитать."]
