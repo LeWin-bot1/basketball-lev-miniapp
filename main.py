@@ -37,6 +37,7 @@ from telegram.constants import ParseMode
 from telegram.ext import (
     ApplicationBuilder,
     ApplicationHandlerStop,
+    ExtBot,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -7670,8 +7671,32 @@ async def post_init(application) -> None:
             logging.warning(f"Failed to set menu button: {e}")
 
 
+class OneMessageBot(ExtBot):
+    """Правило «одно сообщение в чате»: вне матча каждое новое сообщение бота игроку
+    заменяет предыдущее (старое удаляется). Во время матча сообщения копятся и
+    удаляются при подведении итогов."""
+
+    async def send_message(self, chat_id, text, *args, **kwargs):
+        cid = chat_id if isinstance(chat_id, int) else None
+        manage = cid is not None and cid > 0 and active_match_for(cid) is None
+        if manage:
+            try:
+                await drop_last_menu(self, cid)
+            except Exception:  # noqa: BLE001
+                pass
+        msg = await super().send_message(chat_id, text, *args, **kwargs)
+        if manage:
+            set_last_menu(cid, msg.message_id)
+        return msg
+
+
 def build_app():
-    app = ApplicationBuilder().token(BOT_TOKEN).post_init(post_init).build()
+    app = (
+        ApplicationBuilder()
+        .bot(OneMessageBot(token=BOT_TOKEN))
+        .post_init(post_init)
+        .build()
+    )
 
     # --- Команды ---
     app.add_handler(CommandHandler("start", start_deeplink))
