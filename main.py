@@ -275,6 +275,7 @@ async def delete_and_send_new(
     text: str,
     reply_markup=None,
     parse_mode=None,
+    no_preview: bool = False,
 ):
     """
     Удаляет старое сообщение и отправляет новое.
@@ -295,7 +296,10 @@ async def delete_and_send_new(
     # 1) Обычное текстовое меню — просто меняем его на месте (без ограничения 48 часов)
     if getattr(msg_in, "text", None) and not getattr(msg_in, "invoice", None):
         try:
-            edited = await msg_in.edit_text(text=text, reply_markup=reply_markup, parse_mode=parse_mode)
+            edited = await msg_in.edit_text(
+                text=text, reply_markup=reply_markup, parse_mode=parse_mode,
+                link_preview_options=LinkPreviewOptions(is_disabled=True) if no_preview else None,
+            )
             set_last_menu(chat_id, msg_in.message_id)
             return edited
         except Exception as e:
@@ -313,6 +317,7 @@ async def delete_and_send_new(
         text=text,
         reply_markup=reply_markup,
         parse_mode=parse_mode,
+        link_preview_options=LinkPreviewOptions(is_disabled=True) if no_preview else None,
     )
     set_last_menu(chat_id, msg.message_id)
     return msg
@@ -2355,6 +2360,8 @@ DEFAULT_RATES = {
     "ton_out_cb": 62.0,
     # только для показа в «💱 Курс» (рубли); GRAM берём живым курсом из CryptoBot, это запасной
     "gram_rub": 66.0, "star_rub": 1.32,
+    # «💱 Курс»: цена ⭐ на Fragment в $, и курс продажи GRAM на BestChange (0 = брать из CryptoBot)
+    "star_buy_usd": 0.015, "gram_rub_sell": 0.0,
     # автокурс вывода: Telegram платит за 1⭐ ≈ $0.013 (в GRAM по текущей цене) + запас в %
     "star_usd": 0.013, "margin_own": 2.6, "margin_cb": 6.0,
 }
@@ -2363,6 +2370,8 @@ RATE_LABELS = {
     "star_out": "1 ⭐ (вывод)", "usdt_out": "1 USDT (вывод)", "ton_out": "1 GRAM (вывод на кошелёк)",
     "ton_out_cb": "1 GRAM (вывод в @CryptoBot)",
     "gram_rub": "цена 1 GRAM в ₽ (если CryptoBot не ответил)",
+    "star_buy_usd": "цена 1 ⭐ на Fragment в $ (для «Курс»)",
+    "gram_rub_sell": "средний курс продажи 1 GRAM в ₽ на BestChange (0 — по CryptoBot)",
     "star_usd": "сколько $ платит Telegram за 1 ⭐ (для автокурса)",
     "margin_own": "запас автокурса, % (вывод на кошелёк)",
     "margin_cb": "запас автокурса, % (вывод в @CryptoBot)",
@@ -2560,27 +2569,49 @@ def _rub(x: float) -> str:
 
 
 async def rates_full_text() -> str:
-    """«💱 Курс»: звёзды → Lev → GRAM → рубли."""
-    gram_rub, live = await gram_rub_price()
+    """«💱 Курс»: курсы бота + средний курс покупки ⭐ и продажи GRAM, где выгоднее."""
+    gram_rub, _live = await gram_rub_price()
+    gram_usd = await gram_usd_price()
     star_in = get_rate("star")
     cb, own = get_rate("ton_out_cb"), get_rate("ton_out")
-    star_rub = get_rate("star_rub")
-    return (
-        "💱 <b>Курс Lev</b>\n\n"
-        "🟢 <b>Покупка Lev</b>\n"
-        f"• 1 ⭐ → {star_in:g} Lev\n"
-        f"• 100 ⭐ → {100 * star_in:g} Lev\n"
-        f"<i>1 ⭐ стоит ≈ {_rub(star_rub)} на Fragment, дороже в App Store</i>\n\n"
-        "🔴 <b>Вывод Lev в GRAM (TON)</b>\n"
-        f"• 🤖 @CryptoBot — моментально: {cb:g} Lev → 1 GRAM\n"
-        f"• 💎 свой кошелёк — до 3 часов: {own:g} Lev → 1 GRAM\n\n"
-        "🇷🇺 <b>В рублях</b>\n"
-        f"• 1 GRAM ≈ {_rub(gram_rub)}" + (" (курс CryptoBot)" if live else "") + "\n"
-        f"• 100 Lev → {100 / cb:.3f} GRAM ≈ {_rub(100 / cb * gram_rub)} (@CryptoBot)\n"
-        f"• 100 Lev → {100 / own:.3f} GRAM ≈ {_rub(100 / own * gram_rub)} (кошелёк)\n\n"
-        + ("<i>Курс вывода обновляется автоматически по бирже.</i>" if auto_rate_on()
-           else "<i>Рубли — для ориентира, курс GRAM меняется.</i>")
-    )
+    sell_rub = get_rate("gram_rub_sell") or gram_rub
+    star_usd = get_rate("star_buy_usd")
+    lines = [
+        "💱 <b>Курс Lev</b>",
+        "",
+        "🟢 <b>Пополнение</b> — Telegram Stars",
+        f"1 ⭐ = {star_in:g} Lev · 100 ⭐ = {100 * star_in:g} Lev",
+        "",
+        "🔴 <b>Вывод</b> — GRAM (TON), за 1 GRAM:",
+        f"🤖 @CryptoBot (моментально) — {cb:g} Lev",
+        f"💎 свой кошелёк (до 3 часов) — {own:g} Lev",
+        "",
+        "📊 <b>Средний курс</b>",
+    ]
+    rows = []
+    if gram_usd:
+        gram_100 = 100 * star_usd / gram_usd
+        rows.append(("Купить 100 ⭐", f"{gram_100:.2f} GRAM", f"≈{gram_100 * gram_rub:.0f} ₽"))
+    rows.append(("Продать 1 GRAM", f"{gram_usd:.2f} USDT" if gram_usd else "—", f"≈{sell_rub:.0f} ₽"))
+    w0 = max(len(r[0]) for r in rows)
+    w1 = max(len(r[1]) for r in rows)
+    table = "\n".join(f"{a.ljust(w0)}  {b.ljust(w1)}  {c}" for a, b, c in rows)
+    lines.append(f"<pre>{table}</pre>")
+    lines += [
+        "💡 <b>Где выгоднее</b>",
+        "⭐ Покупать — на <a href=\"https://fragment.com/stars\">fragment.com</a> за GRAM или USDT"
+        + (f": 100 ⭐ ≈ {100 * star_usd / gram_usd:.2f} GRAM (≈{100 * star_usd / gram_usd * gram_rub:.0f} ₽)"
+           if gram_usd else "")
+        + ". В App Store дороже.",
+        "💎 GRAM продавать — через <a href=\"https://www.bestchange.ru\">BestChange</a>: "
+        f"сейчас ≈ {sell_rub:.0f} ₽"
+        + (f" или ≈ {gram_usd:.2f} USDT" if gram_usd else "")
+        + " за 1 GRAM.",
+        "",
+        "<i>Курс вывода обновляется автоматически по бирже.</i>" if auto_rate_on()
+        else "<i>Курсы GRAM меняются — значения средние, для ориентира.</i>",
+    ]
+    return "\n".join(lines)
 
 
 async def rates_menu_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2593,6 +2624,7 @@ async def rates_menu_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await rates_full_text()
         + (f"\n\nКомиссия за вывод: {fee:g}%" if fee else ""),
         parse_mode=ParseMode.HTML,
+        no_preview=True,
         reply_markup=InlineKeyboardMarkup(
             [
                 [InlineKeyboardButton("💸 Пополнить", callback_data="shop"),
