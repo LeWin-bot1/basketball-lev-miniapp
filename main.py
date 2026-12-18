@@ -51,7 +51,10 @@ BASE_DIR = Path(__file__).parent
 load_dotenv(BASE_DIR / ".env")
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 PROVIDER_TOKEN = os.getenv("PROVIDER_TOKEN", "")
-ADMIN_ID = int(os.getenv("ADMIN_ID", "0") or 0)
+# ADMIN_ID на Render: один id или несколько через запятую (основной аккаунт + поддержка).
+# Первый — главный (ему идут личные уведомления), команды работают у всех.
+ADMIN_IDS = {int(x) for x in re.split(r"[,\s;]+", os.getenv("ADMIN_ID", "")) if x.strip().lstrip("-").isdigit()}
+ADMIN_ID = next((int(x) for x in re.split(r"[,\s;]+", os.getenv("ADMIN_ID", "")) if x.strip().lstrip("-").isdigit()), 0)
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "Nikita_Kovalevsk").lstrip("@")
 if not BOT_TOKEN:
     raise SystemExit("Не задан BOT_TOKEN в .env")
@@ -1073,7 +1076,7 @@ def need_requisites_text(reason: str) -> str:
 
 
 def is_admin(uid: int) -> bool:
-    return bool(ADMIN_ID and uid == ADMIN_ID)
+    return uid in ADMIN_IDS
 
 
 def wd_chat_id() -> int:
