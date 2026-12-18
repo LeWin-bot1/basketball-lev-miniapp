@@ -422,7 +422,7 @@ export default function CryptoPage() {
         </div>
         <p className="border-t border-white/[0.06] px-4 py-2 text-[11px] text-ink-400">
           ⭐ Пополнение — Telegram Stars. 💎 Вывод — GRAM (TON).
-          <br />⭐ → Lev — курс фиксированный. Lev → GRAM обновляется каждый день в 9:00 МСК (обычно меняется на 1–3 ₽).
+          <br />⭐ → Lev — курс фиксированный. Курс вывода Lev → GRAM обновляется каждый день в 9:00 МСК (обычно меняется на 1–3 ₽ на вывод).
         </p>
       </div>
 
