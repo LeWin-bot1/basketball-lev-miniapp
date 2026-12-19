@@ -45,6 +45,9 @@ async function fetchApi<T>(
     },
   });
 
+  // первый ответ сервера — можно убирать экран загрузки
+  (window as unknown as { hideSplash?: () => void }).hideSplash?.();
+
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
     throw new Error(error.detail || `HTTP ${response.status}`);

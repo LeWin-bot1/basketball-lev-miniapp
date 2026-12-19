@@ -5,12 +5,120 @@
     <link rel="icon" type="image/svg+xml" href="/basketball.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#08080a" />
-    <title>Basketball Lev</title>
+    <title>LEWIN</title>
+    <link rel="preload" as="image" href="/splash/lion-car.webp" type="image/webp" />
     <!-- Telegram Web App Script -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+      /* ===== Экран загрузки (виден сразу, до загрузки приложения) ===== */
+      html, body { margin: 0; background: #0a0908; }
+      #splash {
+        position: fixed; inset: 0; z-index: 9999; overflow: hidden;
+        display: flex; flex-direction: column; align-items: center;
+        background:
+          radial-gradient(120% 55% at 50% 0%, #4a3414 0%, #2a1d0c 38%, #120d07 68%, #0a0908 100%);
+        transition: opacity .5s ease, visibility .5s ease;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      }
+      #splash.hide { opacity: 0; visibility: hidden; }
+      #splash .sp-star {
+        position: absolute; border-radius: 50%; background: #fff;
+        animation: sp-twinkle var(--d, 3s) ease-in-out var(--del, 0s) infinite;
+      }
+      @keyframes sp-twinkle {
+        0%, 100% { opacity: .15; transform: scale(.6) translateY(0); }
+        50% { opacity: .95; transform: scale(1) translateY(-6px); }
+      }
+      #splash .sp-title {
+        margin-top: 17vh; font-size: clamp(40px, 13vw, 64px); font-weight: 900; font-style: italic;
+        letter-spacing: .02em; line-height: 1;
+        background: linear-gradient(180deg, #fff6d8 0%, #f6cf6b 45%, #c98a22 100%);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+        filter: drop-shadow(0 0 18px rgba(246, 190, 80, .55));
+        animation: sp-glow 2.4s ease-in-out infinite, sp-in .7s ease-out both;
+      }
+      #splash .sp-sub {
+        margin-top: 10px; color: rgba(255, 236, 190, .7); font-size: 12px; font-weight: 700;
+        letter-spacing: .5em; text-indent: .5em; animation: sp-in .7s .15s ease-out both;
+      }
+      @keyframes sp-glow {
+        0%, 100% { filter: drop-shadow(0 0 14px rgba(246, 190, 80, .45)); }
+        50% { filter: drop-shadow(0 0 28px rgba(246, 190, 80, .85)); }
+      }
+      @keyframes sp-in { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
+      #splash .sp-car {
+        position: relative; margin-top: auto; margin-bottom: auto; width: min(92vw, 420px);
+        animation: sp-in .8s .25s ease-out both;
+        mix-blend-mode: screen; /* чёрный фон GIF растворяется в фоне экрана */
+        -webkit-mask-image: radial-gradient(75% 70% at 50% 55%, #000 60%, transparent 100%);
+        mask-image: radial-gradient(75% 70% at 50% 55%, #000 60%, transparent 100%);
+      }
+      #splash .sp-glow { /* золотое свечение под машиной */
+        position: absolute; left: 50%; top: 58%; width: min(80vw, 360px); height: 120px;
+        transform: translate(-50%, -50%);
+        background: radial-gradient(50% 50% at 50% 50%, rgba(246, 190, 80, .22), transparent 70%);
+        filter: blur(10px); animation: sp-glow2 2.4s ease-in-out infinite;
+      }
+      @keyframes sp-glow2 { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+      #splash .sp-car img {
+        display: block; width: 100%; height: auto;
+      }
+      #splash .sp-bar {
+        width: 46vw; max-width: 200px; height: 3px; border-radius: 3px; margin-bottom: 14px;
+        background: rgba(255, 220, 150, .12); overflow: hidden;
+      }
+      #splash .sp-bar i {
+        display: block; width: 40%; height: 100%; border-radius: 3px;
+        background: linear-gradient(90deg, transparent, #f6cf6b, transparent);
+        animation: sp-run 1.2s ease-in-out infinite;
+      }
+      @keyframes sp-run { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+      #splash .sp-hint {
+        margin-bottom: calc(9vh + env(safe-area-inset-bottom)); color: rgba(255, 236, 190, .55);
+        font-size: 13px; font-weight: 600; letter-spacing: .04em;
+      }
+    </style>
   </head>
   <body>
-    <div id="root">Загрузка Mini App...</div>
+    <div id="splash">
+      <div class="sp-title">LEWIN</div>
+      <div class="sp-sub">BASKETBALL</div>
+      <div class="sp-glow"></div>
+      <div class="sp-car">
+        <picture>
+          <source srcset="/splash/lion-car.webp" type="image/webp" />
+          <img src="/splash/lion-car.gif" alt="" />
+        </picture>
+      </div>
+      <div class="sp-bar"><i></i></div>
+      <div class="sp-hint">Заводим мотор…</div>
+    </div>
+    <script>
+      (function () {
+        var s = document.getElementById('splash');
+        // мерцающие звёзды в случайных местах
+        for (var i = 0; i < 34; i++) {
+          var d = document.createElement('span');
+          var size = (Math.random() * 2.6 + 1.4).toFixed(1);
+          d.className = 'sp-star';
+          d.style.cssText = 'left:' + (Math.random() * 100).toFixed(1) + '%;top:' + (Math.random() * 100).toFixed(1) +
+            '%;width:' + size + 'px;height:' + size + 'px;--d:' + (Math.random() * 3 + 2).toFixed(1) +
+            's;--del:-' + (Math.random() * 5).toFixed(1) + 's';
+          s.appendChild(d);
+        }
+        // прячем, когда приложение загрузило данные, но не раньше чем через 1.8 с
+        var start = Date.now(), MIN = 1800, done = false;
+        window.hideSplash = function () {
+          if (done) return; done = true;
+          setTimeout(function () {
+            s.classList.add('hide');
+            setTimeout(function () { s.remove(); }, 600);
+          }, Math.max(0, MIN - (Date.now() - start)));
+        };
+        setTimeout(window.hideSplash, 10000); // на всякий случай
+      })();
+    </script>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

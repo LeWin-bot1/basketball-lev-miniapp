@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useTelegram } from './hooks/useTelegram';
 import Layout from './components/Layout';
@@ -19,12 +20,14 @@ function HistoryRedirect() {
 function App() {
   const { isReady } = useTelegram();
 
+  useEffect(() => {
+    // если страница не делает запросов к серверу — всё равно убираем заставку
+    const t = setTimeout(() => (window as unknown as { hideSplash?: () => void }).hideSplash?.(), 4000);
+    return () => clearTimeout(t);
+  }, []);
+
   if (!isReady) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-gold-500/20 border-t-gold-400" />
-      </div>
-    );
+    return null; // пока показывается экран загрузки из index.html
   }
 
   return (
