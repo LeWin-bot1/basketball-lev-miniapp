@@ -64,7 +64,8 @@
         display: block; width: 100%; height: auto;
       }
       #splash .sp-bar {
-        width: 46vw; max-width: 200px; height: 3px; border-radius: 3px; margin-bottom: 14px;
+        width: 46vw; max-width: 200px; height: 3px; border-radius: 3px;
+        margin-bottom: calc(12vh + env(safe-area-inset-bottom));
         background: rgba(255, 220, 150, .12); overflow: hidden;
       }
       #splash .sp-bar i {
@@ -84,7 +85,6 @@
   <body>
     <div id="splash">
       <div class="sp-title">LEWIN</div>
-      <div class="sp-sub">BASKETBALL</div>
       <div class="sp-glow"></div>
       <div class="sp-car">
         <picture>
@@ -93,7 +93,6 @@
         </picture>
       </div>
       <div class="sp-bar"><i></i></div>
-      <div class="sp-hint">Заводим мотор…</div>
     </div>
     <script>
       (function () {
